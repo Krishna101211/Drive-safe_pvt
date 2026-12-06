@@ -11,7 +11,9 @@ export async function pickApiBase(): Promise<string> {
   const candidates = ((import.meta.env.VITE_API_BASE as string | undefined) ?? '').split(',').map((s) => s.trim().replace(/\/$/, ''));
   for (const base of candidates) {
     try {
-      const r = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2500) });
+      // a free cloud server (Render) sleeps when idle and needs up to ~50 s to wake; a laptop answers at once
+      const wait = base.startsWith('https://') ? 60000 : 2500;
+      const r = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(wait) });
       if (r.ok) { API_BASE = base; return base; }
     } catch { /* try the next one */ }
   }

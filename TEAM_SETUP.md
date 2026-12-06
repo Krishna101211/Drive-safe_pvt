@@ -16,6 +16,22 @@ This zip has the full code (branch `feature/accuracy-marathi-bluetooth`, not yet
 
 ---
 
+## 0. Quickest: the online server (no laptop, no cable)
+
+The backend runs on Render: **https://drivesafe-api-6nfv.onrender.com**. Health check: `/api/health`. The website is on
+the same address.
+1. Install **`DriveSafe-render.apk`** (`adb install -r DriveSafe-render.apk`, or copy it to the phone and open it).
+2. Open DriveSafe. It works on Wi-Fi or mobile data.
+
+The free server **sleeps after 15 minutes with no use**. The first request after that takes up to ~50 seconds, so
+open `https://drivesafe-api-6nfv.onrender.com/api/health` in a browser a minute before a demo. Daily usage limits are
+set low on purpose.
+
+**Deploys:** every push to `main` of the private repo `Krishna101211/Drive-safe_pvt` redeploys automatically
+(`render.yaml`). The keys live only in Render's Environment settings.
+
+The steps below are for running the backend on **your own laptop** instead (use `DriveSafe-glass-ui.apk`).
+
 ## 1. What you need (Windows)
 
 | Tool | Version | Check |
