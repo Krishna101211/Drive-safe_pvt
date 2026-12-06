@@ -2,12 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { getConfig, pickApiBase } from '../api/client';
 import { brainWithContacts, preloadContacts } from './contacts';
 import { DriveController, type DriveConfig } from '../core/driveController';
-import type { ServerConfig } from '../core/types';
+import type { Contact, ServerConfig } from '../core/types';
 import { toProfile, type Settings } from '../data/settings';
 import { openAction } from '../platform/android';
 import { NativeCloudSpeechProvider } from '../speech/NativeCloudSpeechProvider';
+import { DriveSafeNative, isNative, type HeadsetState } from '../native/DriveSafeNative';
 import { NativeSpeechProvider } from '../speech/NativeSpeechProvider';
+import { syncEmergencyContacts, withSafety } from './safety';
 import { createAppSpeaker } from './voice';
+import type { CallInfo } from '../core/types';
+
+/** "who called me?": the phone's call log (the latest missed call of the last day, else the latest incoming call). */
+async function readLastCall(): Promise<CallInfo | null> {
+  if (!isNative()) return null;
+  const r = await DriveSafeNative.lastCall();
+  if (!r.found || !r.phone) return null;
+  return { name: r.name ?? '', phone: r.phone, kind: r.kind ?? 'missed', minutes_ago: Math.max(0, r.minutesAgo ?? 0) };
+}
 
 /**
  * The Android app's DriveController: the same backend brain as the website (POST /api/v1/turn with
@@ -15,11 +26,14 @@ import { createAppSpeaker } from './voice';
  *   speech -> text: Sarvam/Groq through our server, else the phone's SpeechRecognizer (guide 4.5)
  *   voice:          Sarvam through our server, played natively (also while floating); phone voice = optional fallback
  *   actions:        android_uri in Google Maps; after हाँ, auto call / SMS (guide 4.3, 4.6)
+ *   safety:         spoken SOS, the crash check after a hard fall, emergency contacts added by voice (src/app/safety.ts)
  */
-export function useAppDrive(settings: Settings) {
+export function useAppDrive(settings: Settings, onEmergencyContacts: (list: Contact[]) => void) {
   const [server, setServer] = useState<ServerConfig | null>(null);
   const [checked, setChecked] = useState(false);
   const [background, setBackground] = useState(false);
+  const [headset, setHeadset] = useState<HeadsetState | null>(null);
+  const [noisy, setNoisy] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -41,6 +55,8 @@ export function useAppDrive(settings: Settings) {
   cfgRef.current = { lang: settings.lang, profile: toProfile(settings), threshold: settings.threshold, wakeRequired: settings.wakeRequired };
   const voiceRef = useRef(cloudVoice);
   voiceRef.current = cloudVoice;
+  const saveEmergency = useRef(onEmergencyContacts);
+  saveEmergency.current = onEmergencyContacts;
 
   // Voice: Sarvam, played by the phone (src/app/voice.ts). Phone TTS fallback: VOICE.deviceVoiceFallback (off).
   const speaker = useMemo(() => createAppSpeaker(() => voiceRef.current), []);
@@ -48,8 +64,10 @@ export function useAppDrive(settings: Settings) {
   const ctrl = useMemo(
     () => new DriveController(() => cfgRef.current!, [new NativeSpeechProvider()], {
       // the backend decides everything; "android" = it may mark a confirmed call / SMS as auto: true
-      brain: brainWithContacts, // platform "android" + the rider's contacts (asked the first time a call / message is asked)
+      // platform "android" + the rider's contacts (asked the first time a call / message is asked), then the safety wiring
+      brain: withSafety(brainWithContacts, (list) => saveEmergency.current(list)),
       speak: speaker.speak,
+      readCalls: readLastCall,
       cancelSpeech: speaker.cancel,
       openUrl: () => false,
       openAction,
@@ -64,12 +82,67 @@ export function useAppDrive(settings: Settings) {
     setBackground(bg);
     ctrl.setProviders(cloudStt
       // no hint words: sending the city ("Pune") made Sarvam hear "Pune" in background noise
-      ? [new NativeCloudSpeechProvider(() => []), new NativeSpeechProvider()]
+      ? [new NativeCloudSpeechProvider(() => [], () => settingsRef.current.city || null,
+          (a) => setNoisy(a.noisy && a.route === 'phone')), new NativeSpeechProvider()]
       : [new NativeSpeechProvider()]);
   }, [ctrl, cloudStt]);
   useEffect(() => applyProviders(background), [applyProviders]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => () => ctrl.stop(), [ctrl]); // leaving the screen releases the microphone
+  useEffect(() => () => {
+    ctrl.stop(); // leaving the screen releases the microphone...
+    if (isNative()) { // ...and gives back the headset, the headset button and call watching
+      void DriveSafeNative.headsetMicStop().catch(() => undefined);
+      void DriveSafeNative.headsetButtons({ enabled: false }).catch(() => undefined);
+      void DriveSafeNative.watchCalls({ enabled: false }).catch(() => undefined);
+    }
+  }, [ctrl]);
 
-  return { ctrl, snap, server, serverChecked: checked, cloudStt, cloudVoice, applyProviders };
+  // Bluetooth headset / helmet: while ON, DriveSafe hears through its mic (and speaks into it). Plugging it in or
+  // out mid-ride switches by itself (HeadsetAudio.java); OFF gives the audio back to music and Maps.
+  useEffect(() => {
+    if (!isNative()) return;
+    let live = true;
+    void DriveSafeNative.headsetStatus().then((h) => live && setHeadset(h)).catch(() => undefined);
+    const subs = [
+      DriveSafeNative.addListener('headset', (h) => setHeadset(h)),
+      // headset / helmet button while ON: cut DriveSafe short and listen right away
+      DriveSafeNative.addListener('headsetButton', () => { if (ctrl.getSnapshot().active) ctrl.talkNow(); }),
+      // incoming calls by voice: "Rahul का कॉल है, उठाऊँ?"; during a call DriveSafe does not listen
+      DriveSafeNative.addListener('incomingCall', (c) => void ctrl.incomingCall(c)),
+      DriveSafeNative.addListener('callState', (e) => ctrl.callState(e.state)),
+    ];
+    return () => {
+      live = false;
+      subs.forEach((s) => void s.then((h) => h.remove()));
+    };
+  }, [ctrl]);
+  // Only while ON: the headset mic and the headset button. While OFF the button stays with the rider's music app
+  // (pressing play must never switch DriveSafe on), and an audio mode DriveSafe never changed is never touched.
+  const wasActive = useRef(false);
+  useEffect(() => {
+    if (!isNative()) return;
+    if (snap.active === wasActive.current) return;
+    wasActive.current = snap.active;
+    const call = snap.active ? DriveSafeNative.headsetMicStart() : DriveSafeNative.headsetMicStop();
+    void call.then(setHeadset).catch(() => undefined);
+    void DriveSafeNative.headsetButtons({ enabled: snap.active }).catch(() => undefined);
+    void DriveSafeNative.watchCalls({ enabled: snap.active }).catch(() => undefined);
+    if (!snap.active) setNoisy(false);
+  }, [snap.active]);
+
+
+  // the phone keeps its own copy of the emergency contacts: an SOS must work with no server
+  const emergencyKey = JSON.stringify(settings.emergencyContacts ?? []);
+  useEffect(() => syncEmergencyContacts(JSON.parse(emergencyKey) as Contact[]), [emergencyKey]);
+
+  // a hard fall / an SOS the phone sent by itself: bring it into the conversation ("आप ठीक हैं?")
+  useEffect(() => {
+    const subs = [
+      DriveSafeNative.addListener('crashDetected', () => void ctrl.event('crash')),
+      DriveSafeNative.addListener('sosFired', () => void ctrl.event('sos_fired')),
+    ];
+    return () => { subs.forEach((p) => void p.then((h) => h.remove()).catch(() => undefined)); };
+  }, [ctrl]);
+
+  return { ctrl, snap, server, serverChecked: checked, cloudStt, cloudVoice, applyProviders, headset, noisy };
 }

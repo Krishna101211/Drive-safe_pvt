@@ -1,10 +1,10 @@
 /** Shapes shared with the FastAPI backend (see backend/app/schemas.py and /api/docs). */
 
-export type Lang = 'hi' | 'en' | 'hinglish';
+export type Lang = 'hi' | 'en' | 'hinglish' | 'mr';
 export type Vehicle = 'bike' | 'car';
 
 /** Browser / Android speech engines only know BCP-47 codes. Hinglish is recognised as Hindi. */
-export const webLang = (l: Lang): 'hi-IN' | 'en-IN' => (l === 'en' ? 'en-IN' : 'hi-IN');
+export const webLang = (l: Lang): 'hi-IN' | 'en-IN' | 'mr-IN' => (l === 'en' ? 'en-IN' : l === 'mr' ? 'mr-IN' : 'hi-IN');
 
 export type Heard = {
   text: string;
@@ -12,11 +12,16 @@ export type Heard = {
   confidence: number;
   provider?: string;
   /** language the speech engine detected: DriveSafe replies in it */
-  language?: 'en' | 'hi' | null;
+  language?: 'en' | 'hi' | 'mr' | null;
+  /** how far the voice stood above the road while recording (the recorder measures it) */
+  noise?: Noise;
 };
+export type Noise = 'quiet' | 'noisy' | 'loud';
 
 export type SavedPlace = { name: string; address: string };
 export type Contact = { name: string; phone: string; aliases?: string[] };
+/** one call from the phone's call log, for "who called me?" (name "" = not in contacts) */
+export type CallInfo = { name: string; phone: string; kind: 'missed' | 'incoming' | 'outgoing'; minutes_ago: number };
 export type Profile = {
   city: string | null;
   vehicle: Vehicle;
@@ -24,6 +29,8 @@ export type Profile = {
   places: SavedPlace[];
   /** the Android app sends the rider's contacts; the website uses the server's demo contacts */
   contacts?: Contact[];
+  /** people SOS texts (all) and calls (the first). Kept on the phone, sent with each request, never stored on the server */
+  emergency_contacts?: Contact[];
 };
 
 /** What DriveSafe asked: request = "what do you need?", destination = "where to?", query = "what to find?" */
@@ -31,7 +38,8 @@ export type Asked = 'request' | 'destination' | 'query' | 'confirm' | 'who' | 'm
 export type Mode = 'two_wheeler' | 'driving' | 'walking' | 'transit';
 export type Pending = {
   ask: Asked;
-  intent?: 'directions' | 'change_destination' | 'search_nearby' | 'show_place' | 'route_info' | 'traffic' | 'call' | 'message' | null;
+  intent?: 'directions' | 'change_destination' | 'search_nearby' | 'show_place' | 'route_info' | 'traffic' | 'call' | 'message'
+    | 'ride' | 'incoming_call' | 'sos' | 'crash_check' | 'emergency_contact' | null;
   destination?: string | null;
   contact?: Contact | null;
   message?: string | null;
@@ -44,7 +52,12 @@ export type Pending = {
 export type TurnContext = { pending: Pending | null; last_reply: string | null; misses: number };
 
 export type Action = {
-  type: 'directions' | 'route_preview' | 'open_maps' | 'search' | 'show_place' | 'traffic' | 'call' | 'message' | 'ride';
+  type: 'directions' | 'route_preview' | 'open_maps' | 'search' | 'show_place' | 'traffic' | 'call' | 'message' | 'ride'
+    | 'answer_call' | 'reject_call' | 'sos' | 'read_calls';
+  /** sos: who gets the location SMS (all) and the call (first). Empty = the 112 dial screen opens */
+  contacts?: Contact[];
+  /** sos: seconds the phone waits before sending, so the rider can still say ना. 0 = now */
+  delay_s?: number;
   /** ride: Android package of the cab app (Uber / Ola / Rapido) */
   app_package?: string | null;
   /** e.g. sms: when Telegram is not installed */
@@ -67,7 +80,13 @@ export type Action = {
 };
 
 export type TurnRequest = {
-  event?: 'start' | 'utterance';
+  /** "incoming_call" (Android): the phone rings; crash = the phone felt a hard fall; sos_fired = the phone sent the
+   * SOS by itself (nobody answered) */
+  event?: 'start' | 'utterance' | 'incoming_call' | 'crash' | 'sos_fired' | 'call_info';
+  /** event "call_info": the call the phone found for "who called me?" (null = none) */
+  call_info?: CallInfo | null;
+  /** event "incoming_call": who is calling (name "" = not in contacts) */
+  caller?: Contact | null;
   text?: string;
   lang: Lang;
   context?: TurnContext | null;
@@ -75,7 +94,9 @@ export type TurnRequest = {
   /** "android": the app places calls / sends SMS itself after हाँ. The website sends "web". */
   platform?: 'web' | 'android';
   /** language detected by speech-to-text */
-  spoken_lang?: 'en' | 'hi' | null;
+  spoken_lang?: 'en' | 'hi' | 'mr' | null;
+  /** in noise DriveSafe asks the rider to speak up */
+  noise?: Noise;
 };
 
 export type UiIcon = 'maps' | 'call' | 'telegram' | 'delivery' | 'search' | 'traffic' | 'ride';
@@ -88,6 +109,8 @@ export type Ui = {
   handoff: { icon: UiIcon; title: string; subtitle: string; button: string; hint: string } | null;
   try_saying: string[];
   tries: { used: number; max: number } | null;
+  /** seconds until the phone sends the SOS by itself (shown on the card) */
+  countdown?: number | null;
 };
 
 export type TurnResponse = {
@@ -100,6 +123,8 @@ export type TurnResponse = {
   expect: Asked | null;
   understood_by: 'rules' | 'llm' | 'none';
   ui: Ui;
+  /** save this on the device (the server keeps nothing) */
+  profile_update?: { emergency_contacts?: Contact[] } | null;
 };
 
 export type Budget = Record<string, { used: number; limit: number; left: number }>;

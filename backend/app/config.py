@@ -62,6 +62,8 @@ class Settings:
     static_dir: Path = Path("static")
     allowed_origins: tuple[str, ...] = ()
     release: str = "v2"
+    audio_gate: bool = True           # reject silence / steady noise on the server before any paid STT call
+    min_stt_confidence: float = 0.45  # below this a heard "हाँ" is not trusted: DriveSafe asks again
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -82,6 +84,8 @@ class Settings:
             static_dir=Path(_str("STATIC_DIR", str(base.parent / "dist"))),
             allowed_origins=tuple(o.strip() for o in _str("ALLOWED_ORIGINS", "").split(",") if o.strip()),
             release=_str("RELEASE", "v2"),
+            audio_gate=_bool("AUDIO_GATE", True),
+            min_stt_confidence=float(_str("MIN_STT_CONFIDENCE", "0.45") or 0.45),
         )
 
     @property

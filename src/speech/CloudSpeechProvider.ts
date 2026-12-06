@@ -20,8 +20,9 @@ export class CloudSpeechProvider implements SpeechProvider {
   async listen(lang: Lang, signal: AbortSignal, onPartial?: (words: string) => void): Promise<Heard> {
     const stopPreview = onPartial ? startLivePreview(lang, onPartial) : () => undefined;
     let clip: Blob;
+    let noise: Heard['noise'];
     try {
-      clip = await recordUtterance(signal);
+      clip = await recordUtterance(signal, (level) => { noise = level; });
     } finally {
       stopPreview();
     }
@@ -30,7 +31,7 @@ export class CloudSpeechProvider implements SpeechProvider {
       const r = await postTranscribe(clip, lang, this.keyterms(), signal);
       const text = r.text.trim();
       if (!text) throw new SpeechError('no-speech');
-      return { text, confidence: r.confidence, provider: r.provider, language: r.language };
+      return { text, confidence: r.confidence, provider: r.provider, language: r.language, noise };
     } catch (e) {
       if (e instanceof SpeechError) throw e;
       if (signal.aborted) throw new SpeechError('aborted');

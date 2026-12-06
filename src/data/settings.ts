@@ -1,7 +1,7 @@
-import type { Profile, Vehicle } from '../core/types';
+import type { Contact, Profile, Vehicle } from '../core/types';
 
-/** हिन्दी | English (design). Hinglish speech is understood in both. */
-export type UiLang = 'hi' | 'en';
+/** हिन्दी | मराठी | English. Hinglish speech is understood in all of them. */
+export type UiLang = 'hi' | 'en' | 'mr';
 
 export type Settings = {
   lang: UiLang;
@@ -12,6 +12,10 @@ export type Settings = {
   freeOnly: boolean;
   wakeRequired: boolean;
   threshold: number;
+  /** people SOS texts and calls, in order (max 3). Added by voice: "Mummy ko emergency contact banao" */
+  emergencyContacts: Contact[];
+  /** light = sunlight, dark = night. Changed with the sun / moon button on the home screen */
+  theme: 'light' | 'dark';
 };
 
 export const DEFAULTS: Settings = {
@@ -22,6 +26,8 @@ export const DEFAULTS: Settings = {
   freeOnly: false,
   wakeRequired: false,
   threshold: 0.5,
+  emergencyContacts: [],
+  theme: 'light',
 };
 
 export const CITIES = ['Pune', 'Mumbai', 'Bengaluru', 'Delhi', 'Hyderabad', 'Chennai', 'Kolkata', 'Ahmedabad', 'Jaipur', 'Lucknow'];
@@ -30,7 +36,8 @@ const KEY = 'drivesafe.settings.v3';
 
 /** What the backend needs to know about the rider (see TurnRequest.profile). */
 export function toProfile(s: Settings): Profile {
-  return { city: s.city || null, vehicle: s.vehicle, home: s.home.trim() || null, places: [] };
+  return { city: s.city || null, vehicle: s.vehicle, home: s.home.trim() || null, places: [],
+    emergency_contacts: (s.emergencyContacts ?? []).map(({ name, phone }) => ({ name, phone })) };
 }
 
 /** Words that help speech-to-text spell local names correctly. */
@@ -43,7 +50,9 @@ export function loadSettings(): Settings {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null;
     const s = raw ? { ...DEFAULTS, ...JSON.parse(raw) } : { ...DEFAULTS };
-    if (s.lang !== 'hi' && s.lang !== 'en') s.lang = 'hi';
+    if (s.lang !== 'hi' && s.lang !== 'en' && s.lang !== 'mr') s.lang = 'hi'; // Marathi stays Marathi after a restart
+    if (s.theme !== 'dark') s.theme = 'light';
+    if (!Array.isArray(s.emergencyContacts)) s.emergencyContacts = [];
     return s;
   } catch {
     return { ...DEFAULTS };

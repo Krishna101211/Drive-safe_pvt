@@ -34,6 +34,7 @@ class SttResult:
     provider: str
     confidence: float = 0.0
     language: str | None = None
+    noisy: bool = False  # loud background: the client may suggest the headset or push-to-talk
 
 
 def _retry_after(r: httpx.Response) -> float | None:

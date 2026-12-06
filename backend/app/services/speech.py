@@ -7,6 +7,8 @@ import time
 
 from ..config import Settings
 from ..languages import WHISPER_PROMPTS, codes
+from ..nlu.text import normalize
+from .audio import analyze
 from .providers import GroqClient, ProviderError, SarvamClient, SttResult
 from .store import Caches, Events, Usage, sha
 
@@ -15,6 +17,10 @@ MIN_SECONDS, MAX_SECONDS, MAX_BYTES = 0.3, 15.0, 1_500_000
 
 class NoSpeech(Exception):
     """The audio held no words. Not an error: the client just listens again."""
+
+    def __init__(self, reason: str = "no_speech"):
+        super().__init__(reason)
+        self.reason = reason  # no_speech (engine heard nothing) / silence / steady_noise / no_voice (gated, free)
 
 
 class Unavailable(Exception):
@@ -56,6 +62,14 @@ class SpeechService:
         engines = self.stt_engines()
         if not engines:
             raise Unavailable("key_not_set", [])
+        noisy, short = False, False
+        if self.s.audio_gate:  # free check: silence and steady background noise never reach a paid engine
+            stats = analyze(audio)
+            if stats is not None:
+                if not stats.has_voice:
+                    self.events.log("stt", lang=lang, provider="gate", outcome=f"gated_{stats.reject_reason}")
+                    raise NoSpeech(stats.reject_reason or "no_voice")
+                noisy, short = stats.noisy, stats.voice_ms < 400
         c, tried = codes(lang), []
         for name in engines:
             if not self.usage.try_consume(f"{name}_stt_calls"):
@@ -75,6 +89,11 @@ class SpeechService:
             self.events.log("stt", lang=lang, provider=name, outcome="ok" if res.text else "empty", latency_ms=_ms(t0))
             if not res.text:
                 raise NoSpeech()  # silence is silence: do NOT pay a second engine to hear it
+            if (noisy or short) and _is_hint_echo(res.text, keyterms):
+                # the whole transcript is one hint word, from noisy / very short audio: the engine echoed its hint
+                self.events.log("stt", lang=lang, provider=name, outcome="hint_echo")
+                raise NoSpeech("hint_echo")
+            res.noisy = noisy
             return res
         raise Unavailable("all_failed", tried)
 
@@ -112,6 +131,11 @@ class SpeechService:
             raise Unavailable(e.reason, [f"sarvam:{e.reason}"]) from e
         finally:
             self._inflight.pop(key, None)
+
+
+def _is_hint_echo(text: str, keyterms: list[str]) -> bool:
+    t = normalize(text)
+    return bool(t) and any(t == normalize(k) for k in keyterms)
 
 
 def _ms(t0: float) -> int:

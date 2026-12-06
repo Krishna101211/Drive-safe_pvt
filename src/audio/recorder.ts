@@ -1,4 +1,5 @@
 import { SpeechError } from '../speech/SpeechProvider';
+import type { Noise } from '../core/types';
 import { EnergyVad } from './vad';
 import { encodeWav } from './wav';
 
@@ -6,7 +7,7 @@ import { encodeWav } from './wav';
  * Records ONE utterance from the microphone: noise suppression on, stops automatically after the
  * speaker pauses (VAD), releases the microphone in every case (success, timeout, abort, error).
  */
-export async function recordUtterance(signal: AbortSignal): Promise<Blob> {
+export async function recordUtterance(signal: AbortSignal, onNoise?: (level: Noise) => void): Promise<Blob> {
   if (!navigator.mediaDevices?.getUserMedia) throw new SpeechError('unsupported');
   if (signal.aborted) throw new SpeechError('aborted');
 
@@ -58,6 +59,7 @@ export async function recordUtterance(signal: AbortSignal): Promise<Blob> {
       if (status === 'ended') {
         const from = Math.max(0, vad.speechStartFrame - 2); // keep a little lead-in
         const wav = encodeWav(chunks.slice(from), ctx.sampleRate);
+        onNoise?.(vad.noise);
         end(() => resolve(new Blob([wav], { type: 'audio/wav' })));
       }
     };

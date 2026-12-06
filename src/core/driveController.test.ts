@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DriveController, type DriveConfig, type Deps } from './driveController';
+import { DriveController, voiceLang, type DriveConfig, type Deps } from './driveController';
 import { SpeechError, type SpeechProvider } from '../speech/SpeechProvider';
 import type { Heard, TurnRequest, TurnResponse, Ui } from './types';
 
@@ -110,11 +110,47 @@ describe('DriveController: switch ON, talk, keep listening', () => {
     expect(s.calls.map((c) => c.event ?? c.text)).toEqual(['start', 'Shivajinagar']);
   });
 
-  it('uncertain transcripts are never sent to the brain', async () => {
-    const { ctrl, spoken, calls } = setup([{ text: 'Shivajinagar', confidence: 0.2 }]);
+  it('a short unsure result (usually road noise) is ignored silently: never sent, never answered', async () => {
+    const { ctrl, spoken, calls } = setup([{ text: 'Shivajinagar', confidence: 0.2 }, { text: 'hmm ok', confidence: 0.3 }]);
+    await ctrl.start();
+    expect(calls).toHaveLength(1); // only the start
+    expect(spoken).toEqual(['बताइए, क्या करना है?']); // no "say again?" for noise
+  });
+
+  it('a longer unsure sentence is asked again, and never sent to the brain', async () => {
+    const { ctrl, spoken, calls } = setup([{ text: 'mujhe shivajinagar jaana hai', confidence: 0.2 }]);
     await ctrl.start();
     expect(calls).toHaveLength(1);
     expect(spoken[1]).toBe('माफ़ कीजिए, समझ नहीं आया। फिर से बोलिए।');
+  });
+
+  it('an unsure "हाँ" to a yes/no question is asked again (the rider is waiting), not acted on', async () => {
+    const { ctrl, spoken, calls } = setup(['Shivajinagar', { text: 'हाँ', confidence: 0.2 }]);
+    await ctrl.start();
+    expect(calls.map((c) => c.event ?? c.text)).toEqual(['start', 'Shivajinagar']);
+    expect(spoken.at(-1)).toBe('माफ़ कीजिए, समझ नहीं आया। फिर से बोलिए।');
+  });
+
+  it('Marathi device sentences are in Marathi', async () => {
+    const { ctrl, spoken } = setup([{ text: 'mala shivajinagar la jaycha aahe', confidence: 0.2 }], { lang: 'mr' });
+    await ctrl.start();
+    expect(spoken[1]).toBe('माफ करा, समजलं नाही. पुन्हा सांगा.');
+  });
+
+  it('headset button: talkNow() switches ON, and cuts DriveSafe short while ON', async () => {
+    let cancelled = 0;
+    const s = setup([]);
+    const c = new DriveController(() => ({ lang: 'hi', threshold: 0.5, wakeRequired: false,
+      profile: { city: 'Pune', vehicle: 'bike', home: null, places: [] } }),
+    [new FakeProvider('fake', [], () => undefined)], { brain: fakeBrain([]), speak: async () => undefined,
+      cancelSpeech: () => { cancelled++; }, openUrl: () => true, sleep: async () => undefined });
+    c.talkNow();
+    await Promise.resolve();
+    expect(c.getSnapshot().active).toBe(true);
+    c.talkNow();
+    expect(cancelled).toBe(1);
+    c.stop();
+    s.ctrl.stop();
   });
 
   it('wake phrase required: chatter is ignored on the device', async () => {
@@ -192,5 +228,167 @@ describe('DriveController: switch ON, talk, keep listening', () => {
     await s.ctrl.answer('हाँ');
     expect(s.opened).toEqual([ROUTE.web_url]);
     expect(s.ctrl.getSnapshot().state).toBe('idle');
+  });
+});
+
+describe('voiceLang: the reply is read by the voice of its own language', () => {
+  it.each([
+    ['mr-IN', 'hi', 'mr'], ['hi-IN', 'mr', 'hi'], ['en-IN', 'mr', 'en'], ['hi-IN', 'hinglish', 'hinglish'],
+    ['hi-IN', 'en', 'hi'], [undefined, 'mr', 'mr'],
+  ] as const)('%s in a %s app -> %s voice', (reply, app, want) => {
+    expect(voiceLang(reply, app)).toBe(want);
+  });
+});
+
+/* ---------- incoming calls by voice ---------- */
+
+/** A microphone that waits like a real one: listen() resolves when the test "says" something, or rejects on abort. */
+class LiveMic implements SpeechProvider {
+  readonly name = 'live';
+  listens = 0;
+  private waiting: ((h: Heard) => void) | null = null;
+  isSupported() { return true; }
+  listen(_l: string, signal: AbortSignal): Promise<Heard> {
+    this.listens++;
+    return new Promise((res, rej) => {
+      this.waiting = res;
+      signal.addEventListener('abort', () => { this.waiting = null; rej(new SpeechError('aborted')); });
+    });
+  }
+  say(text: string) { const w = this.waiting; this.waiting = null; w?.({ text, confidence: 0, provider: 'sarvam' }); }
+  get listening() { return this.waiting !== null; }
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+function callSetup() {
+  const mic = new LiveMic();
+  const spoken: string[] = [];
+  const acted: string[] = [];
+  const calls: TurnRequest[] = [];
+  const base = { intent: { intent: 'x' }, reply_lang: 'hi-IN', understood_by: 'rules' as const, ui: ui('listening') };
+  const brain = async (req: TurnRequest): Promise<TurnResponse> => {
+    calls.push(req);
+    if (req.event === 'start') return { ...base, reply: 'बताइए', action: null, context: { pending: { ask: 'request' }, last_reply: 'b', misses: 0 }, session: 'continue', expect: 'request' };
+    if (req.event === 'incoming_call')
+      return { ...base, reply: `${req.caller?.name} का कॉल है, उठाऊँ?`, action: null, session: 'continue', expect: 'confirm',
+        context: { pending: { ask: 'confirm', intent: 'incoming_call' }, last_reply: 'q', misses: 0 } };
+    if (req.context?.pending?.intent === 'incoming_call' && req.text === 'हाँ')
+      return { ...base, reply: 'कॉल उठा रहा हूँ।', action: { type: 'answer_call', label: 'Rahul', web_url: '', android_uri: '', auto: true },
+        context: { pending: null, last_reply: 'a', misses: 0 }, session: 'end', expect: null };
+    if (req.context?.pending?.intent === 'incoming_call' && req.text === 'नहीं')
+      return { ...base, reply: 'ठीक है, कॉल काट दिया।', action: { type: 'reject_call', label: 'Rahul', web_url: '', android_uri: '', auto: true },
+        context: { pending: null, last_reply: 'r', misses: 0 }, session: 'end', expect: null };
+    return { ...base, reply: 'समझ नहीं आया', action: null, context: { pending: { ask: 'request' }, last_reply: 'u', misses: 0 }, session: 'continue', expect: 'request' };
+  };
+  const c = new DriveController(() => ({ lang: 'hi', threshold: 0.5, wakeRequired: false, profile: { city: 'Pune', vehicle: 'bike', home: null, places: [] } }),
+    [mic], { brain, speak: async (t) => { spoken.push(t); }, cancelSpeech: () => undefined, openUrl: () => true,
+      openAction: (a) => { acted.push(a.type); return true; }, sleep: async () => undefined });
+  return { c, mic, spoken, acted, calls };
+}
+
+describe('incoming calls by voice', () => {
+  it('rings while listening -> asks; हाँ answers WITHOUT speaking into the call', async () => {
+    const s = callSetup();
+    void s.c.start();
+    await tick(); await tick();
+    expect(s.mic.listening).toBe(true);
+    await s.c.incomingCall({ name: 'Rahul Sharma', phone: '+919999900001' });
+    expect(s.calls.at(-1)).toMatchObject({ event: 'incoming_call', caller: { name: 'Rahul Sharma', phone: '+919999900001' } });
+    expect(s.spoken.at(-1)).toBe('Rahul Sharma का कॉल है, उठाऊँ?');
+    await tick(); await tick();
+    s.mic.say('हाँ');
+    await tick(); await tick(); await tick();
+    expect(s.acted).toEqual(['answer_call']);
+    expect(s.spoken).not.toContain('कॉल उठा रहा हूँ।'); // the caller must not hear DriveSafe
+    s.c.stop();
+  });
+
+  it('ना declines (and the reply is spoken: the call is gone)', async () => {
+    const s = callSetup();
+    void s.c.start();
+    await tick(); await tick();
+    await s.c.incomingCall({ name: 'Rahul Sharma', phone: '+919999900001' });
+    await tick(); await tick();
+    s.mic.say('नहीं');
+    await tick(); await tick(); await tick();
+    expect(s.acted).toEqual(['reject_call']);
+    expect(s.spoken.at(-1)).toBe('ठीक है, कॉल काट दिया।');
+    s.c.stop();
+  });
+
+  it('during a call DriveSafe does not listen at all; after it, listening resumes', async () => {
+    const s = callSetup();
+    void s.c.start();
+    await tick(); await tick();
+    s.c.callState('offhook');
+    await tick(); await tick();
+    const during = s.mic.listens;
+    await tick(); await tick(); await tick();
+    expect(s.mic.listening).toBe(false);
+    expect(s.mic.listens).toBe(during); // no new listen while the call is on
+    s.c.callState('idle');
+    await tick(); await tick();
+    expect(s.mic.listening).toBe(true);
+    s.c.stop();
+  });
+
+  it('a missed call forgets its question: a later हाँ never answers a call that is gone', async () => {
+    const s = callSetup();
+    void s.c.start();
+    await tick(); await tick();
+    await s.c.incomingCall({ name: 'Rahul Sharma', phone: '+919999900001' });
+    s.c.callState('idle'); // caller hung up before the rider answered
+    await tick(); await tick();
+    s.mic.say('हाँ');
+    await tick(); await tick(); await tick();
+    expect(s.acted).toEqual([]);
+    expect(s.calls.at(-1)?.context?.pending?.intent).not.toBe('incoming_call');
+    s.c.stop();
+  });
+
+  it('when OFF, a ringing phone is left alone', async () => {
+    const s = callSetup();
+    await s.c.incomingCall({ name: 'Rahul Sharma', phone: '+919999900001' });
+    expect(s.calls).toHaveLength(0);
+  });
+});
+
+describe('incoming calls: review fixes', () => {
+  it('a slow server answer that lands after the rider answered on screen is never spoken into the call', async () => {
+    const mic = new LiveMic();
+    const spoken: string[] = [];
+    let release!: () => void;
+    const slow = new Promise<void>((r) => { release = r; });
+    const base = { intent: { intent: 'x' }, reply_lang: 'hi-IN', understood_by: 'rules' as const, ui: ui('listening'), action: null };
+    const c = new DriveController(() => ({ lang: 'hi', threshold: 0.5, wakeRequired: false, profile: { city: 'Pune', vehicle: 'bike', home: null, places: [] } }),
+      [mic], { brain: async (req) => {
+        if (req.event === 'start') return { ...base, reply: 'बताइए', context: { pending: { ask: 'request' }, last_reply: 'b', misses: 0 }, session: 'continue', expect: 'request' };
+        await slow; // the incoming-call question is still on its way...
+        return { ...base, reply: 'Rahul का कॉल है, उठाऊँ?', context: { pending: { ask: 'confirm', intent: 'incoming_call' }, last_reply: 'q', misses: 0 }, session: 'continue', expect: 'confirm' };
+      }, speak: async (t) => { spoken.push(t); }, cancelSpeech: () => undefined, openUrl: () => true, sleep: async () => undefined });
+    void c.start();
+    await tick(); await tick();
+    const ring = c.incomingCall({ name: 'Rahul', phone: '+919999900001' });
+    c.callState('offhook'); // ...but the rider already answered on the phone screen
+    release();
+    await ring;
+    expect(spoken).toEqual(['बताइए']); // the question is not spoken into the live call
+    c.stop();
+  });
+
+  it('a server error while the phone rings keeps DriveSafe ON', async () => {
+    const mic = new LiveMic();
+    const base = { intent: { intent: 'x' }, reply_lang: 'hi-IN', understood_by: 'rules' as const, ui: ui('listening'), action: null };
+    const c = new DriveController(() => ({ lang: 'hi', threshold: 0.5, wakeRequired: false, profile: { city: 'Pune', vehicle: 'bike', home: null, places: [] } }),
+      [mic], { brain: async (req) => {
+        if (req.event === 'start') return { ...base, reply: 'बताइए', context: { pending: { ask: 'request' }, last_reply: 'b', misses: 0 }, session: 'continue', expect: 'request' };
+        throw new Error('server down');
+      }, speak: async () => undefined, cancelSpeech: () => undefined, openUrl: () => true, sleep: async () => undefined });
+    void c.start();
+    await tick(); await tick();
+    await c.incomingCall({ name: 'Rahul', phone: '+919999900001' });
+    expect(c.getSnapshot().active).toBe(true);
+    c.stop();
   });
 });

@@ -12,8 +12,9 @@ from . import __version__
 from .dialog.engine import run_turn
 from .features import DEMO_JOB, features_for
 from .languages import LANGS, spoken_lang
+from .nlu import vocab
 from .dialog import setup
-from .schemas import (SetupAnswer, SetupResult, SpeakRequest, TranscribeResponse, TurnRequest, TurnResponse,
+from .schemas import (Profile, SetupAnswer, SetupResult, SpeakRequest, TranscribeResponse, TurnRequest, TurnResponse,
                       VoiceTurnResponse)
 from .services.speech import MAX_BYTES, MAX_SECONDS, MIN_SECONDS, NoSpeech, Unavailable, wav_seconds
 
@@ -51,6 +52,16 @@ async def _read_audio(audio: UploadFile) -> bytes:
     return data
 
 
+def _no_speech(e: NoSpeech) -> HTTPException:
+    # 422 = listen again. reason says why: silence / steady_noise / no_voice (free server check) or no_speech (engine)
+    return HTTPException(422, detail={"error": "no_speech", "reason": e.reason})
+
+
+def _fix(text: str, places: list[str]) -> tuple[str, list[str]]:
+    fixed, fixes = vocab.correct_places(text, places)
+    return fixed, [f"{a} → {b}" for a, b in fixes]
+
+
 def _keyterms(raw: str | None) -> list[str]:
     try:
         terms = json.loads(raw) if raw else []
@@ -63,7 +74,7 @@ async def _turn(request: Request, req: TurnRequest) -> TurnResponse:
     svc = _svc(request)
     t0 = time.perf_counter()
     res = await run_turn(req, features=features_for(svc.settings.release), job=DEMO_JOB,
-                         understand=svc.llm if svc.llm.enabled else None)
+                         understand=svc.llm if svc.llm.enabled else None, min_confidence=svc.settings.min_stt_confidence)
     outcome = "handoff" if res.action else ("end" if res.session == "end" else ("ask" if res.expect else "reply"))
     svc.events.log("turn", lang=req.lang, intent=res.intent.get("intent"), outcome=outcome, understood_by=res.understood_by,
                    latency_ms=int((time.perf_counter() - t0) * 1000))
@@ -100,18 +111,24 @@ async def turn(request: Request, req: TurnRequest) -> TurnResponse:
 
 @router.post("/v1/transcribe", response_model=TranscribeResponse)
 async def transcribe(request: Request, audio: UploadFile = File(...), lang: str = Form("hi"),
-                     keyterms: str | None = Form(None)):
-    """16 kHz mono WAV (0.3-15 s) -> text. Sarvam first, then Groq. 501/503 = use the device's free engine."""
+                     keyterms: str | None = Form(None), city: str | None = Form(None)):
+    """16 kHz mono WAV (0.3-15 s) -> text. Sarvam first, then Groq. 501/503 = use the device's free engine.
+    Silence / steady noise -> 422 before any paid call. With `city`, its localities help and mis-heard ones are fixed."""
     _limit(request, "stt", 20)
     data = await _read_audio(audio)
+    prof = Profile(city=city[:60]) if city else None
     try:
-        r = await _svc(request).speech.transcribe(data, audio.content_type or "audio/wav",
-                                                  lang if lang in LANGS else "hi", _keyterms(keyterms))
-    except NoSpeech:
-        raise HTTPException(422, detail={"error": "no_speech"})
+        # Only the words the client sends are hints. The city is NOT turned into hints here: in road noise Sarvam
+        # "heard" the hinted city. It is used only to fix mis-heard place names afterwards.
+        r = await _svc(request).speech.transcribe(data, audio.content_type or "audio/wav", lang if lang in LANGS else "hi",
+                                                  _keyterms(keyterms))
+    except NoSpeech as e:
+        raise _no_speech(e)
     except Unavailable as e:
         return _unavailable(e)
-    return TranscribeResponse(text=r.text, provider=r.provider, confidence=r.confidence, language=spoken_lang(r.language))
+    text, fixes = _fix(r.text, vocab.known_places(prof)) if prof else (r.text, [])
+    return TranscribeResponse(text=text, provider=r.provider, confidence=r.confidence, language=spoken_lang(r.language),
+                              noisy=r.noisy, corrections=fixes)
 
 
 @router.post("/v1/voice-turn", response_model=VoiceTurnResponse)
@@ -123,15 +140,19 @@ async def voice_turn(request: Request, audio: UploadFile = File(...), request_js
     except ValidationError as e:
         raise HTTPException(422, detail={"error": "bad_request", "details": e.errors()[:3]})
     data = await _read_audio(audio)
-    keyterms = [t for t in [req.profile.city, *(p.name for p in req.profile.places)] if t]
     try:
-        r = await _svc(request).speech.transcribe(data, audio.content_type or "audio/wav", req.lang, keyterms)
-    except NoSpeech:
-        raise HTTPException(422, detail={"error": "no_speech"})
+        r = await _svc(request).speech.transcribe(data, audio.content_type or "audio/wav", req.lang,
+                                                  vocab.keyterms(req.profile))
+    except NoSpeech as e:
+        raise _no_speech(e)
     except Unavailable as e:
         return _unavailable(e)
-    res = await _turn(request, req.model_copy(update={"text": r.text, "event": "utterance", "spoken_lang": spoken_lang(r.language)}))
-    return VoiceTurnResponse(**res.model_dump(), transcript=r.text, provider=r.provider, confidence=r.confidence)
+    dictating = bool(req.context and req.context.pending and req.context.pending.ask == "message")
+    text, fixes = (r.text, []) if dictating else _fix(r.text, vocab.known_places(req.profile))
+    res = await _turn(request, req.model_copy(update={"text": text, "event": "utterance", "spoken_lang": spoken_lang(r.language),
+                                                      "stt_confidence": r.confidence or None}))
+    return VoiceTurnResponse(**res.model_dump(), transcript=text, provider=r.provider, confidence=r.confidence,
+                             noisy=r.noisy, corrections=fixes)
 
 
 @router.post("/v1/speak")

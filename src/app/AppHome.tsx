@@ -1,149 +1,362 @@
-import { UI } from '../core/i18n';
+import { useRef, useState, type ReactNode } from 'react';
 import type { Snapshot } from '../core/driveController';
-import type { Settings } from '../data/settings';
+import type { Contact, Ui, UiIcon } from '../core/types';
+import type { Settings, UiLang } from '../data/settings';
+import { DriveSafeNative, type HeadsetState } from '../native/DriveSafeNative';
 import { micGranted, reopenAction, requestMic } from '../platform/android';
-import { AppDisc, CheckIcon, CrossIcon, type AppKind } from '../ui/icons';
-import { Highlighted, Orb, Switch, type OrbState } from '../ui/parts';
+import {
+  Cab, Check, Cross, Headset, Message, Mic, Moon, Phone, PhoneDown, Pin, Search, Send, Settings as Gear, Sun, Warning,
+} from '../ui/lineIcons';
+import { Highlighted } from '../ui/parts';
 import { useMic } from '../ui/useMic';
+import { copy } from './copy';
+import { DEBUG } from './debug';
+import { dialEmergency, EMERGENCY_NUMBERS } from './emergencyNumbers';
+import { Avatar, CountdownRing, GlassOrb, Sheet, useCountdown, type OrbMood } from './glass';
 import { useAppDrive } from './useAppDrive';
+import { useBackButton } from './useBack';
 import { useIsland } from './useIsland';
 
-type Props = { settings: Settings; onSetup: () => void };
+type Props = {
+  settings: Settings; onChange: (s: Settings) => void; onSetup: () => void;
+  onToggleTheme: (from?: { x: number; y: number }) => void;
+};
+type Card = NonNullable<Ui['card']>;
 
-/** The dock (design "Big mic + dock"). A tap says the same thing out loud would, through the backend. */
-const DOCK: { kind: AppKind; label: string; say: Record<'hi' | 'en', string> }[] = [
-  { kind: 'maps', label: 'Maps', say: { hi: 'मैप्स खोलो', en: 'Open maps' } },
-  { kind: 'call', label: 'Call', say: { hi: 'कॉल करो', en: 'Make a call' } },
-  { kind: 'telegram', label: 'Message', say: { hi: 'मैसेज भेजो', en: 'Send a message' } }, // sent as SMS on the phone
-  { kind: 'ride', label: 'Ride', say: { hi: 'कैब बुक करो', en: 'Book a cab' } }, // opens Uber (say a place for the drop)
+/** The dock (design A08/A09). A tap says the same thing out loud would, through the backend. */
+const DOCK: { key: 'route' | 'call' | 'message' | 'cab'; tone: string; icon: ReactNode; say: Record<UiLang, string> }[] = [
+  { key: 'route', tone: 'indigo', icon: <Pin size={22} />, say: { hi: 'मैप्स खोलो', en: 'Open maps', mr: 'मॅप्स उघड' } },
+  { key: 'call', tone: 'green', icon: <Phone size={21} />, say: { hi: 'कॉल करो', en: 'Make a call', mr: 'कॉल कर' } },
+  { key: 'message', tone: 'amber', icon: <Message size={21} />, say: { hi: 'मैसेज भेजो', en: 'Send a message', mr: 'मेसेज पाठव' } },
+  { key: 'cab', tone: 'slate', icon: <Cab size={22} />, say: { hi: 'कैब बुक करो', en: 'Book a cab', mr: 'कॅब बुक कर' } },
 ];
 
-function orbState(s: Snapshot): OrbState {
+/** The icon tile on the yes / no card, one colour per kind of action. */
+function KindTile({ icon }: { icon: UiIcon }) {
+  if (icon === 'maps' || icon === 'search' || icon === 'traffic') {
+    return <span className="g-thumb g-thumb-maps">{icon === 'search' ? <Search size={28} /> : <Pin size={30} />}</span>;
+  }
+  const tone = icon === 'call' ? 'green' : icon === 'ride' ? 'slate' : 'amber';
+  const glyph = icon === 'call' ? <Phone size={28} /> : icon === 'ride' ? <Cab size={30} /> : icon === 'telegram' ? <Send size={26} /> : <Message size={28} />;
+  return <span className={`g-thumb g-tile-${tone}`}>{glyph}</span>;
+}
+
+function orbMood(s: Snapshot): OrbMood {
   const unclear = !!s.ui && (s.ui.screen === 'unclear' || s.ui.screen === 'gave_up');
   if (!s.active && s.state === 'idle') return 'off';
   if (unclear && !s.partial) return 'unclear';
   if (s.state === 'speaking') return 'replying';
   if (s.state === 'processing' || s.state === 'executing' || s.state === 'activating') return 'thinking';
-  return 'listening';
+  return 'on';
+}
+
+/* ---------- full screens: incoming call (A12), SOS (A13), crash check (A14) ---------- */
+
+export function IncomingCall({ card, known, lang, say }: { card: Card; known: boolean; lang: UiLang; say: (t: string) => void }) {
+  const c = copy(lang);
+  return (
+    <main className="scr g-enter" aria-live="assertive">
+      <header className="g-head">
+        <span className="g-logo">DriveSafe</span>
+        <span className="g-status-pill"><Phone size={18} /> {c.incoming}</span>
+      </header>
+      <div className="scr-body scr-center">
+        <div className={'g-caller' + (known ? '' : ' unknown')} aria-hidden="true">{known ? Array.from(card.title)[0]?.toUpperCase() : <Phone size={64} />}</div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span className="g-caller-name">{known ? card.title : c.unknownNote}</span>
+          {card.subtitle && <span className="g-caller-sub">{card.subtitle}</span>}
+        </div>
+        <h1 className="g-big" style={{ fontSize: 'clamp(28px, 9vw, 34px)' }}>{c.pickUp}</h1>
+      </div>
+      <footer className="scr-foot">
+        <div className="g-pair">
+          <button type="button" className="g-btn g-btn-tall glass" onClick={() => say(card.no)}><PhoneDown size={26} /> {c.decline}</button>
+          <button type="button" className="g-btn g-btn-tall g-btn-main" onClick={() => say(card.yes)}><Phone size={26} /> {c.answer}</button>
+        </div>
+        <p className="g-hint"><Mic size={18} /> {c.callHint}</p>
+      </footer>
+    </main>
+  );
+}
+
+export function SosCountdown({ card, seconds, people, lang, say }: { card: Card; seconds: number; people: Contact[]; lang: UiLang; say: (t: string) => void }) {
+  const c = copy(lang);
+  const left = useCountdown(seconds, card.question);
+  return (
+    <main className="scr scr-full scr-sos g-enter" aria-live="assertive">
+      <header className="g-head" style={{ justifyContent: 'center' }}><span className="g-sos-head">SOS</span></header>
+      <div className="scr-body scr-center">
+        <CountdownRing left={left} total={seconds} tone="red" size={150} />
+        <div>
+          <h1 className="g-big">{c.sosCalling}</h1>
+          <p className="g-line">{c.sosStop}</p>
+        </div>
+        <div className="g-sos-box glass">
+          {people.length === 0 && <p>{c.sosNoOne}</p>}
+          {people.map((p, n) => (
+            <div key={p.phone} className="g-person-row glass-row">
+              <Avatar name={p.name} size={40} i={n} />
+              <span>{p.name}</span>
+              <small>{n === 0 ? c.smsCall : c.smsThenCall}</small>
+            </div>
+          ))}
+          {people.length > 0 && <p><Send size={18} /> {c.sosFoot}</p>}
+        </div>
+      </div>
+      <footer className="scr-foot">
+        <div className="g-pair">
+          <button type="button" className="g-btn g-btn-mid glass" onClick={() => say(card.no)}><Cross size={24} /> {c.sosStopBtn}</button>
+          <button type="button" className="g-btn g-btn-mid g-btn-red" onClick={() => say(card.yes)}>{c.sosSendBtn}</button>
+        </div>
+      </footer>
+    </main>
+  );
+}
+
+export function CrashCheck({ card, seconds, lang, say }: { card: Card; seconds: number; lang: UiLang; say: (t: string) => void }) {
+  const c = copy(lang);
+  const left = useCountdown(seconds, card.question);
+  return (
+    <main className="scr scr-full scr-crash g-enter" aria-live="assertive">
+      <div className="g-banner" style={{ marginTop: 0 }}><Warning size={22} /> {c.crashBanner}</div>
+      <div className="scr-body scr-center">
+        <h1 className="g-big" style={{ fontSize: 'clamp(30px, 9vw, 36px)' }}>{c.crashTitle}</h1>
+        <CountdownRing left={left} total={seconds} tone="amber" size={170} />
+        <p className="g-line">{c.crashLine}</p>
+      </div>
+      <footer className="scr-foot">
+        <button type="button" className="g-btn g-btn-mid g-btn-main" onClick={() => say(card.yes)}><Check size={26} stroke={2.8} /> {c.imOk}</button>
+        <button type="button" className="g-btn g-btn-mid g-btn-red" onClick={() => say(card.no)}><Warning size={24} /> {c.needHelp}</button>
+        <p className="g-hint"><Mic size={18} /> {c.crashSay}</p>
+      </footer>
+    </main>
+  );
+}
+
+/* ---------- the safety sheet (new screen, same style): SOS people, national numbers, setup again ---------- */
+
+export function SafetySheet({ lang, people, onRemove, onSetup, onClose }: {
+  lang: UiLang; people: Contact[]; onRemove: (p: Contact) => void; onSetup: () => void; onClose: () => void;
+}) {
+  const c = copy(lang);
+  return (
+    <Sheet label={c.safety} onClose={onClose} closeLabel={c.close}>
+        <div style={{ paddingRight: 56 }}>
+          <h2>{c.safety}</h2>
+          <p className="g-line" style={{ marginTop: 2, fontSize: 16 }}>{c.safetyLine}</p>
+        </div>
+        <div className="g-people" aria-label={c.sosPeople}>
+          {people.length === 0 && <p className="g-note" style={{ margin: 0 }}>{c.addBySaying}</p>}
+          {people.map((p, n) => (
+            <div key={p.phone} className="g-person-row glass-row">
+              <Avatar name={p.name} size={40} i={n} />
+              <span>{p.name}</span>
+              <button type="button" onClick={() => onRemove(p)} aria-label={`${c.remove} ${p.name}`}><Cross size={20} /></button>
+            </div>
+          ))}
+        </div>
+        <div>
+          <p className="g-label" style={{ marginTop: 0 }}>{c.oneTap}</p>
+          <div className="g-numbers">
+            {EMERGENCY_NUMBERS.map((n) => (
+              <button key={n.number} type="button" className="g-number" onClick={() => dialEmergency(n.number)} aria-label={`${n.number} ${n.en}`}>
+                <b>{n.number}</b><span>{lang === 'en' ? n.en : n.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+        <button type="button" className="g-btn glass" onClick={onSetup}><Gear size={22} /> {c.setupAgain}</button>
+    </Sheet>
+  );
 }
 
 /**
- * The Android app's home screen (design/app/01-inside-the-app.png). Every word in the cards, the status line and
- * the "Try saying" chips comes from the backend's `ui` object (docs/ANDROID_DEVELOPER_GUIDE.md 2b).
+ * The home screen (design A08 OFF, A09 listening, A10 yes / no, A12–A14 safety). Every word on the cards comes from
+ * the backend's `ui` object of each turn; only the short labels are local (copy.ts).
  */
-export default function AppHome({ settings, onSetup }: Props) {
-  const { ctrl, snap, server, serverChecked, applyProviders } = useAppDrive(settings);
+export default function AppHome({ settings, onChange, onSetup, onToggleTheme }: Props) {
+  const emergency = settings.emergencyContacts ?? [];
+  const setEmergency = (list: Contact[]) => onChange({ ...settings, emergencyContacts: list });
+  const { ctrl, snap, server, serverChecked, applyProviders, headset, noisy } = useAppDrive(settings, setEmergency);
   useIsland(ctrl, snap, applyProviders);
-  const mic = useMic(snap.active);
-
-  const ui = snap.ui;
-  const state = orbState(snap);
-  const words = snap.partial || snap.heard;
-  const confirm = snap.active && ui?.screen === 'confirm' && ui.card ? ui.card : null;
-  const handoff = ui?.screen === 'handoff' && ui.handoff && snap.action ? ui.handoff : null;
-  const unclear = snap.active && !!ui && (ui.screen === 'unclear' || ui.screen === 'gave_up');
-
-  const status = !snap.active ? 'स्विच ऑन करें · Turn on to start'
-    : snap.partial ? UI.listening
-      : state === 'thinking' ? UI.thinking
-        : ui?.status ?? UI.listening;
+  useMic(snap.active);
 
   const toggle = async () => {
-    if (snap.active) { ctrl.stop(); return; }
-    // the mic permission is asked when the rider first switches ON (guide 1), with the reason on screen
+    if (snap.active) {
+      ctrl.stop();
+      void DriveSafeNative.sosCancel().catch(() => undefined); // switching OFF by hand also stops an SOS countdown
+      return;
+    }
+    // the mic permission is asked when the rider first switches ON, if setup was skipped
     if (!(await micGranted()) && !(await requestMic())) return;
     void ctrl.start();
   };
-  const say = (text: string) => void ctrl.answer(text);
+  return (
+    <HomeView settings={settings} snap={snap} offline={serverChecked && !server} headset={headset} noisy={noisy}
+      onToggle={() => void toggle()} onSay={(t) => void ctrl.answer(t)} onToggleTheme={onToggleTheme}
+      onRemoveEmergency={(p) => setEmergency(emergency.filter((e) => e.phone !== p.phone))} onSetup={onSetup}
+      onCrashTest={() => void DriveSafeNative.crashTest()} />
+  );
+}
+
+type ViewProps = {
+  settings: Settings; snap: Snapshot; offline: boolean; headset: HeadsetState | null; noisy: boolean;
+  onToggle: () => void; onSay: (text: string) => void; onToggleTheme: (from?: { x: number; y: number }) => void;
+  onRemoveEmergency: (p: Contact) => void; onSetup: () => void; onCrashTest?: () => void;
+};
+
+/** What the home screen shows for a conversation snapshot (no microphone or server in here: easy to test). */
+export function HomeView({ settings, snap, offline, headset, noisy, onToggle, onSay, onToggleTheme, onRemoveEmergency, onSetup, onCrashTest }: ViewProps) {
+  const c = copy(settings.lang);
+  const emergency = settings.emergencyContacts ?? [];
+  const [safety, setSafety] = useState(false);
+  const themeBtn = useRef<HTMLButtonElement>(null);
+  useBackButton(() => {
+    if (safety) { setSafety(false); return true; }
+    if (card) { say(card.no); return true; }          // back on a yes / no card = ना
+    if (handoff && handoffKey !== closedHandoff) { setClosedHandoff(handoffKey); return true; }
+    return false;
+  });
+  const say = onSay;
+
+  const ui = snap.ui;
+  const mood = orbMood(snap);
+  const words = snap.partial || snap.heard;
+  const card = snap.active && ui?.screen === 'confirm' && ui.card ? ui.card : null;
+  const handoff = ui?.screen === 'handoff' && ui.handoff && snap.action ? ui.handoff : null;
+  // a closed hand-off sheet stays closed until the next hand-off
+  const handoffKey = handoff ? `${handoff.title}|${snap.action?.label ?? ''}|${snap.heard}` : '';
+  const [closedHandoff, setClosedHandoff] = useState('');
+  const unclear = snap.active && !!ui && (ui.screen === 'unclear' || ui.screen === 'gave_up');
+  const flipTheme = () => {
+    const r = themeBtn.current?.getBoundingClientRect();
+    onToggleTheme(r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : undefined);
+  };
+
+  // the safety questions take the whole screen: they must be impossible to miss
+  if (card && snap.pending === 'incoming_call') return <IncomingCall card={card} known={!!ui?.highlight} lang={settings.lang} say={say} />;
+  if (card && snap.pending === 'sos') {
+    return <SosCountdown card={card} seconds={ui?.countdown ?? 8} people={emergency} lang={settings.lang} say={say} />;
+  }
+  if (card && snap.pending === 'crash_check') return <CrashCheck card={card} seconds={ui?.countdown ?? 20} lang={settings.lang} say={say} />;
+
+  const status = snap.partial ? c.listening.replace('…', '') : mood === 'thinking' ? ui?.status ?? '…' : ui?.status ?? c.listening.replace('…', '');
+  const noiseOn = snap.active && (snap.noise !== 'quiet' || noisy);
 
   return (
-    <main className={`app-home${snap.active ? ' is-on' : ' is-off'}${confirm || handoff ? ' has-sheet' : ''}`} lang={settings.lang}>
-      <header className="app-top">
-        <span className="logo">DriveSafe</span>
-        <div className="pills">
-          {serverChecked && !server && <span className="pill pill-warn">Server offline</span>}
-          {server && (server.stt.sarvam ? <span className="pill"><span className="dot dot-on" /> Sarvam AI</span>
-            : <span className="pill pill-mango">Sarvam AI: key not set</span>)}
-          <span className="pill"><span className={`dot ${mic.mic === 'ready' ? 'dot-on' : 'dot-off'}`} /> {mic.headset ? 'Connected' : 'Mic'}</span>
-        </div>
+    <main className="scr">
+      <header className="g-head">
+        <span className="g-logo">DriveSafe</span>
+        <button ref={themeBtn} type="button" className="g-icon-btn glass" onClick={flipTheme}
+          aria-label={settings.theme === 'dark' ? c.light : c.dark}>
+          <span className="ic-swap"><span className="ic-moon"><Moon /></span><span className="ic-sun"><Sun /></span></span>
+        </button>
+        {headset?.connected && (
+          <span className={'g-icon-btn glass g-headset' + (headset.active ? ' on' : '')} role="img"
+            aria-label={headset.active ? c.headsetMic : c.phoneMic}><Headset /></span>
+        )}
+        <button type="button" className="g-sos-pill" onClick={() => say('emergency')} aria-label="SOS: call my emergency contacts">SOS</button>
       </header>
 
-      <section className={'app-transcript' + (unclear ? ' unclear' : '')} aria-live="polite">
-        {snap.active ? (
-          <>
-            <div className="ts-label">{UI.youSaid}</div>
-            <div className={'ts-text' + (words ? '' : ' ts-idle')}>
-              {words ? (unclear ? `“${words}”` : <Highlighted text={words} word={snap.partial ? null : ui?.highlight ?? null} />) : UI.idle}
-            </div>
-          </>
+      {noiseOn && <div className="g-banner" role="status"><Mic size={18} /> {headset?.active ? c.noisyHeadset : c.noisy}</div>}
+      {offline && <div className="g-banner g-banner-red" role="status"><Warning size={18} /> {c.offline}</div>}
+
+      <section className="home-stage" aria-live="polite">
+        <GlassOrb size="min(60vw, 30dvh, 240px)" mood={mood} halo={snap.active} />
+        {!snap.active ? (
+          <p className="home-off-hint">{c.offHint}</p>
         ) : (
           <>
-            <div className="ts-label">नमस्ते</div>
-            <div className="ts-text ts-idle">{UI.off}</div>
+            <p className="home-status">{status}</p>
+            {words && (
+              <p className={'home-words' + (unclear ? ' unclear' : '')}>
+                “{unclear ? words : <Highlighted text={words} word={snap.partial ? null : ui?.highlight ?? null} />}”
+              </p>
+            )}
           </>
         )}
+        {snap.notice && <p className="home-notice">{snap.notice}</p>}
       </section>
 
-      <section className="app-stage">
-        <Orb state={state} scale={1.15} />
-        <Switch on={snap.active} onToggle={() => void toggle()} label={snap.active ? 'Turn DriveSafe off' : 'Turn DriveSafe on'} />
-        <p className={`status status-${snap.active ? ui?.screen ?? 'listening' : 'idle'}`} role="status">{status}</p>
-        {snap.notice && <p className="notice">{snap.notice}</p>}
-        {serverChecked && !server && <p className="notice">ड्राइवसेफ़ सर्वर से जुड़ नहीं पा रहा · Start the backend on the laptop (same Wi-Fi)</p>}
-      </section>
+      <button type="button" role="switch" aria-checked={snap.active} className="g-switch glass" onClick={onToggle}
+        aria-label={snap.active ? 'DriveSafe बंद करें' : 'DriveSafe चालू करें'}>
+        <span className="g-track"><span className="g-knob" /></span>
+        <span className="g-switch-label">{snap.active ? c.isOn : c.turnOn}</span>
+      </button>
 
-      {unclear ? (
-        <section className="app-try" aria-label={UI.trySaying}>
-          <span className="try-label">{UI.trySaying}</span>
-          <div className="app-try-chips">
-            {(ui?.try_saying ?? []).map((t) => <button key={t} type="button" className="chip" onClick={() => say(t)}>“{t}”</button>)}
+      {unclear && (ui?.try_saying ?? []).length > 0 ? (
+        <section className="g-try glass" aria-label={c.trySaying}>
+          <b>{c.trySaying}</b>
+          <div className="g-try-chips">
+            {(ui?.try_saying ?? []).map((t) => <button key={t} type="button" className="glass-row" onClick={() => say(t)}>“{t}”</button>)}
           </div>
         </section>
       ) : (
-        <nav className="app-dock" aria-label="Apps">
+        <nav className={'g-dock glass' + (snap.active ? '' : ' off')} aria-label="Shortcuts">
           {DOCK.map((d) => (
-            <button key={d.kind} type="button" className="dock-btn" disabled={!snap.active} aria-label={d.label}
-              onClick={() => say(d.say[settings.lang])}>
-              <AppDisc kind={d.kind} size={56} />
-              <span>{d.label}</span>
+            <button key={d.key} type="button" disabled={!snap.active} onClick={() => say(d.say[settings.lang])}>
+              <span className={`g-tile g-tile-${d.tone}`}>{d.icon}</span>
+              {c[d.key]}
             </button>
           ))}
         </nav>
       )}
 
-      {!snap.active && <button type="button" className="app-link" onClick={onSetup}>सेटअप फिर से · Setup again</button>}
-
-      {(confirm || handoff) && <div className="app-scrim" aria-hidden="true" />}
-
-      {confirm && (
-        <div className="sheet" role="dialog" aria-label={confirm.question}>
-          <div className="sheet-head">
-            <AppDisc kind={confirm.icon} size={64} />
-            <div>
-              <div className="sheet-title">{confirm.title}</div>
-              <div className="sheet-sub">{confirm.subtitle}</div>
-            </div>
-          </div>
-          <div className="sheet-q">{confirm.question}</div>
-          <div className="sheet-hint"><span className="dot dot-indigo" /> {confirm.hint}</div>
-          <div className="yesno">
-            <button type="button" className="btn-no" onClick={() => say(confirm.no)}><CrossIcon /> {confirm.no}</button>
-            <button type="button" className="btn-yes" onClick={() => say(confirm.yes)}><CheckIcon /> {confirm.yes}</button>
-          </div>
+      {!snap.active && (
+        <div className="g-links">
+          <button type="button" className="g-link glass" onClick={() => setSafety(true)}>
+            <Gear size={20} /> {c.safety}{emergency.length ? ` · ${emergency.length}` : ''}
+          </button>
         </div>
       )}
+      {DEBUG && snap.active && onCrashTest && (
+        <div className="g-links"><button type="button" className="g-link glass" onClick={onCrashTest}>Crash check test</button></div>
+      )}
 
-      {handoff && snap.action && (
-        <div className="sheet app-handoff" role="status">
-          <span className="app-tick"><CheckIcon size={44} /></span>
-          <div className="sheet-title app-handoff-title">{handoff.title}</div>
-          <div className="sheet-sub">{handoff.subtitle}</div>
-          <button type="button" className="app-go" onClick={() => reopenAction(snap.action!)}>
-            <AppDisc kind={handoff.icon} size={34} /> {handoff.button}
+      {card && (
+        // closing the card (✕, swipe down, tap outside) = ना: nothing happens without the rider's हाँ
+        <Sheet label={card.question} onClose={() => say(card.no)} closeLabel={card.no}>
+          <div className="g-place glass-row">
+            <KindTile icon={card.icon} />
+            <span>
+              <b>{card.title}</b>
+              {card.subtitle && <small>{card.subtitle}</small>}
+            </span>
+          </div>
+          <h1 className="g-question">{card.question}</h1>
+          <p className="g-hint"><Mic size={18} /> {c.sayYesNo}</p>
+          <div className="g-pair">
+            <button type="button" className="g-btn g-btn-tall glass" onClick={() => say(card.no)}><Cross size={26} /> {card.no}</button>
+            <button type="button" className="g-btn g-btn-tall g-btn-main" onClick={() => say(card.yes)}><Check size={28} stroke={3} /> {card.yes}</button>
+          </div>
+        </Sheet>
+      )}
+
+      {handoff && snap.action && handoffKey !== closedHandoff && (
+        <Sheet label={handoff.title} onClose={() => setClosedHandoff(handoffKey)} closeLabel={c.close} role="status" className="g-sheet-center">
+          <span className="g-done-tick"><Check size={46} stroke={3} /></span>
+          <h1 className="g-question">{handoff.title}</h1>
+          {handoff.subtitle && <p>{handoff.subtitle}</p>}
+          <button type="button" className="g-btn g-btn-green" onClick={() => reopenAction(snap.action!)}>
+            <KindGlyph icon={handoff.icon} /> {handoff.button || c.openAgain}
           </button>
-          <div className="app-hint">{handoff.hint}</div>
-        </div>
+          {handoff.hint && <p>{handoff.hint}</p>}
+        </Sheet>
+      )}
+
+      {safety && (
+        <SafetySheet lang={settings.lang} people={emergency} onClose={() => setSafety(false)}
+          onRemove={onRemoveEmergency}
+          onSetup={() => { setSafety(false); onSetup(); }} />
       )}
     </main>
   );
+}
+
+function KindGlyph({ icon }: { icon: UiIcon }) {
+  if (icon === 'call') return <Phone size={24} />;
+  if (icon === 'ride') return <Cab size={24} />;
+  if (icon === 'telegram') return <Send size={22} />;
+  if (icon === 'delivery') return <Message size={22} />;
+  return <Pin size={24} />;
 }

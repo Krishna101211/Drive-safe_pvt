@@ -8,7 +8,7 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from ..nlu.text import normalize
-from ..schemas import Action
+from ..schemas import Action, Contact
 
 # mode -> (Maps URL travelmode, google.navigation mode). Transit has no turn-by-turn intent: use the URL.
 MODES: dict[str, tuple[str, str | None]] = {
@@ -137,3 +137,19 @@ def message(phone: str, name: str, text: str, auto_sms: bool = False) -> Action:
                       message=text, auto=True, channel="sms")
     return Action(type="message", label=name, web_url=tg, android_uri=tg, fallback_url=sms, phone=digits, message=text,
                   channel="telegram")
+
+
+# ---------- safety: SOS. The phone texts the live location to every emergency contact and calls the first. ----------
+SOS_SECONDS = 8  # spoken "emergency": time to say "ना" before the phone sends it
+CRASH_SECONDS = 20  # after a hard fall: time to answer "आप ठीक हैं?"
+EMERGENCY_NUMBER = "112"  # India's single emergency number
+SOS_MESSAGE = "DriveSafe SOS: मुझे मदद चाहिए। I need help."  # the phone adds the live location link
+
+
+def sos(contacts: list[Contact], delay_s: int = 0) -> Action:
+    """delay_s > 0: the phone waits that long (the rider can still say ना). No contacts: the 112 dial screen opens;
+    an app can never place that call by itself, so the rider taps Call."""
+    first = contacts[0].phone if contacts else EMERGENCY_NUMBER
+    label = contacts[0].name if contacts else EMERGENCY_NUMBER
+    return Action(type="sos", label=label, web_url=f"tel:{first}", android_uri=f"tel:{first}", phone=first,
+                  message=SOS_MESSAGE, contacts=list(contacts), delay_s=delay_s, auto=bool(contacts))

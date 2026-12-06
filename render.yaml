@@ -1,0 +1,29 @@
+# Render Blueprint: the DriveSafe API + website as one free web service (https://<name>.onrender.com).
+# Render: New -> Blueprint -> pick this repo. Paste the two keys when Render asks (they are never stored in git).
+services:
+  - type: web
+    name: drivesafe-api
+    runtime: docker
+    plan: free
+    region: singapore            # closest Render region to India
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: SARVAM_API_KEY      # speech-to-text + voice (Hindi / Marathi)
+        sync: false              # asked once in the Render dashboard, never in this file
+      - key: GROQ_API_KEY        # backup speech-to-text + AI fallback
+        sync: false
+      - key: ALLOWED_ORIGINS     # the Android app (Capacitor) calls the API from these origins
+        value: https://localhost,capacitor://localhost
+      - key: RELEASE
+        value: v2
+      # a public address: keep the daily spend small (the API also limits each device to 60 requests a minute)
+      - key: LIMIT_SARVAM_STT_CALLS_PER_DAY
+        value: "300"
+      - key: LIMIT_SARVAM_TTS_CHARS_PER_DAY
+        value: "60000"
+      - key: LIMIT_GROQ_STT_CALLS_PER_DAY
+        value: "300"
+      - key: LIMIT_GROQ_LLM_CALLS_PER_DAY
+        value: "500"

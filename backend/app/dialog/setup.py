@@ -8,27 +8,38 @@ from ..nlu.text import normalize
 from ..schemas import SetupAnswer, SetupResult
 
 STEPS = [
-    {"id": "language", "input": "tap", "question": {"hi": "नमस्ते! मैं DriveSafe हूँ। हिन्दी या English?",
-                                                    "en": "Hello! I'm DriveSafe. Hindi or English?"},
-     "chips": [{"value": "hi", "label": "हिन्दी"}, {"value": "en", "label": "English"}]},
+    {"id": "language", "input": "tap", "question": {"hi": "नमस्ते! मैं DriveSafe हूँ। हिन्दी, मराठी या English?",
+                                                    "en": "Hello! I'm DriveSafe. Hindi, Marathi or English?",
+                                                    "mr": "नमस्कार! मी DriveSafe. हिंदी, मराठी की English?"},
+     "chips": [{"value": "hi", "label": "हिन्दी"}, {"value": "mr", "label": "मराठी"}, {"value": "en", "label": "English"}]},
     {"id": "mic", "input": "permission", "question": {"hi": "बोलकर बात करने के लिए माइक चालू कीजिए।",
-                                                      "en": "Allow the mic so you can talk to me."}},
-    {"id": "vehicle", "input": "voice", "question": {"hi": "आप क्या चलाते हैं? बाइक या कार?", "en": "Bike or car?"},
+                                                      "en": "Allow the mic so you can talk to me.",
+                                                      "mr": "माझ्याशी बोलण्यासाठी माइक चालू करा."}},
+    {"id": "vehicle", "input": "voice", "question": {"hi": "आप क्या चलाते हैं? बाइक या कार?", "en": "Bike or car?",
+                                                     "mr": "तुम्ही काय चालवता? बाईक की कार?"},
      "chips": [{"value": "bike", "label": "बाइक"}, {"value": "car", "label": "कार"}]},
-    {"id": "city", "input": "voice", "question": {"hi": "आप किस शहर में हैं?", "en": "Which city are you in?"},
-     "chips": [{"value": "Pune", "label": "पुणे"}, {"value": "Mumbai", "label": "मुंबई"}, {"value": "other", "label": "अन्य"}]},
+    {"id": "city", "input": "voice", "question": {"hi": "आप किस शहर में हैं?", "en": "Which city are you in?",
+                                                  "mr": "तुम्ही कोणत्या शहरात आहात?"},
+     # design A05: seven big cities as buttons, then "दूसरा" (say any other city's name)
+     "chips": [{"value": "Pune", "label": "पुणे"}, {"value": "Mumbai", "label": "मुंबई"}, {"value": "Bengaluru", "label": "बेंगलुरु"},
+               {"value": "Delhi", "label": "दिल्ली"}, {"value": "Nagpur", "label": "नागपुर"}, {"value": "Hyderabad", "label": "हैदराबाद"},
+               {"value": "Nashik", "label": "नाशिक"}, {"value": "other", "label": "दूसरा"}]},
     {"id": "overlay", "input": "permission", "platform": "android",
-     "question": {"hi": "Maps और कॉल में भी आपके साथ रहूँ?", "en": "Stay with you on top of Maps and calls?"}},
-    {"id": "done", "input": "none", "question": {"hi": "सब तैयार! स्विच ऑन कीजिए और बोलिए।", "en": "All set! Switch on and speak."}},
+     "question": {"hi": "Maps और कॉल में भी आपके साथ रहूँ?", "en": "Stay with you on top of Maps and calls?",
+                  "mr": "मॅप्स आणि कॉल चालू असतानाही तुमच्यासोबत राहू का?"}},
+    {"id": "done", "input": "none", "question": {"hi": "सब तैयार! स्विच ऑन कीजिए और बोलिए।", "en": "All set! Switch on and speak.",
+                                                 "mr": "सगळं तयार! स्विच चालू करा आणि बोला."}},
 ]
 
-_LANG = {"hi": ["hi", "hindi", "हिन्दी", "हिंदी"], "en": ["en", "english", "इंग्लिश", "अंग्रेज़ी", "अंग्रेजी", "angrezi"]}
+_LANG = {"hi": ["hi", "hindi", "हिन्दी", "हिंदी"], "mr": ["mr", "marathi", "मराठी", "marathit", "मराठीत"],
+         "en": ["en", "english", "इंग्लिश", "अंग्रेज़ी", "अंग्रेजी", "angrezi", "इंग्रजी"]}
+_LANG_LABEL = {"hi": "हिन्दी", "mr": "मराठी", "en": "English"}
 _VEHICLE = {
     "bike": ["bike", "motorbike", "motorcycle", "scooter", "scooty", "two wheeler", "activa", "बाइक", "स्कूटर", "स्कूटी",
-             "मोटरसाइकिल", "दोपहिया"],
-    "car": ["car", "cab", "taxi", "auto", "कार", "कैब", "टैक्सी", "ऑटो"],
+             "मोटरसाइकिल", "दोपहिया", "बाईक", "दुचाकी", "स्कूटर चालवतो", "dupahiya", "duchaki"],
+    "car": ["car", "cab", "taxi", "auto", "कार", "कैब", "टैक्सी", "ऑटो", "चारचाकी", "कॅब", "रिक्षा", "charchaki"],
 }
-_VEHICLE_LABEL = {"bike": {"hi": "बाइक", "en": "Bike"}, "car": {"hi": "कार", "en": "Car"}}
+_VEHICLE_LABEL = {"bike": {"hi": "बाइक", "en": "Bike", "mr": "बाईक"}, "car": {"hi": "कार", "en": "Car", "mr": "कार"}}
 # city -> (Hindi label, other ways people say it)
 CITIES: dict[str, tuple[str, list[str]]] = {
     "Pune": ("पुणे", ["pune", "poona", "puna", "पुणे", "पूना"]),
@@ -41,26 +52,30 @@ CITIES: dict[str, tuple[str, list[str]]] = {
     "Ahmedabad": ("अहमदाबाद", ["ahmedabad", "अहमदाबाद"]),
     "Jaipur": ("जयपुर", ["jaipur", "जयपुर"]),
     "Lucknow": ("लखनऊ", ["lucknow", "लखनऊ"]),
-    "Nagpur": ("नागपुर", ["nagpur", "नागपुर"]),
+    "Nagpur": ("नागपुर", ["nagpur", "नागपुर", "नागपूर"]),
     "Nashik": ("नाशिक", ["nashik", "nasik", "नाशिक"]),
     "Indore": ("इंदौर", ["indore", "इंदौर"]),
     "Patna": ("पटना", ["patna", "पटना"]),
     "Madurai": ("मदुरै", ["madurai", "मदुरै"]),
     "Thane": ("ठाणे", ["thane", "ठाणे"]),
+    "Kolhapur": ("कोल्हापुर", ["kolhapur", "कोल्हापुर", "कोल्हापूर"]),
+    "Aurangabad": ("छत्रपति संभाजीनगर", ["aurangabad", "औरंगाबाद", "sambhajinagar", "संभाजीनगर", "छत्रपती संभाजीनगर"]),
+    "Solapur": ("सोलापुर", ["solapur", "सोलापुर", "सोलापूर"]),
     "Noida": ("नोएडा", ["noida", "नोएडा"]),
     "Gurugram": ("गुरुग्राम", ["gurugram", "gurgaon", "गुरुग्राम", "गुड़गांव"]),
     "Chandigarh": ("चंडीगढ़", ["chandigarh", "चंडीगढ़"]),
     "Surat": ("सूरत", ["surat", "सूरत"]),
 }
-_OTHER = {"other", "anya", "अन्य", "dusra", "दूसरा"}
-_RETRY = {"vehicle": {"hi": "बाइक या कार बोलिए।", "en": "Please say bike or car."},
-          "city": {"hi": "शहर का नाम बोलिए।", "en": "Please say the name of your city."},
-          "language": {"hi": "हिन्दी या English चुनिए।", "en": "Please choose Hindi or English."}}
+_OTHER = {"other", "anya", "अन्य", "dusra", "दूसरा", "दुसरं", "इतर"}
+_RETRY = {"vehicle": {"hi": "बाइक या कार बोलिए।", "en": "Please say bike or car.", "mr": "बाईक की कार, ते सांगा."},
+          "city": {"hi": "शहर का नाम बोलिए।", "en": "Please say the name of your city.", "mr": "शहराचं नाव सांगा."},
+          "language": {"hi": "हिन्दी, मराठी या English चुनिए।", "en": "Please choose Hindi, Marathi or English.",
+                       "mr": "हिंदी, मराठी की English निवडा."}}
 
 
 def script(lang: str = "hi", platform: str = "android") -> list[dict]:
     """The setup chat, ready to render: one question per step in the rider's language, plus tap chips."""
-    lang = "en" if lang == "en" else "hi"
+    lang = lang if lang in ("en", "mr") else "hi"
     out = []
     for s in STEPS:
         if s.get("platform") and s["platform"] != platform:
@@ -76,7 +91,7 @@ def _has(text: str, words: list[str]) -> bool:
 
 
 def answer(req: SetupAnswer, platform: str = "android") -> SetupResult:
-    lang = "en" if req.lang == "en" else "hi"
+    lang = req.lang if req.lang in ("en", "mr") else "hi"
     order = [s["id"] for s in script(lang, platform)]
     nxt = lambda step: order[order.index(step) + 1] if step in order and order.index(step) + 1 < len(order) else None  # noqa: E731
     question = {s["id"]: s["question"] for s in script(lang, platform)}
@@ -84,9 +99,10 @@ def answer(req: SetupAnswer, platform: str = "android") -> SetupResult:
 
     if req.step == "language":
         for code, words in _LANG.items():
-            if _has(text, words):
-                return SetupResult(step="language", ok=True, value=code, label="हिन्दी" if code == "hi" else "English",
-                                   reply=question.get(nxt("language") or "", ""), next_step=nxt("language"))
+            if _has(text, words):  # the next question is asked in the language just chosen
+                q_next = {s["id"]: s["question"] for s in script(code, platform)}
+                return SetupResult(step="language", ok=True, value=code, label=_LANG_LABEL[code],
+                                   reply=q_next.get(nxt("language") or "", ""), next_step=nxt("language"))
     elif req.step == "vehicle":
         for v, words in _VEHICLE.items():
             if _has(text, words):
@@ -97,7 +113,7 @@ def answer(req: SetupAnswer, platform: str = "android") -> SetupResult:
             for city, (hi_label, words) in CITIES.items():
                 if _has(text, words):
                     return SetupResult(step="city", ok=True, value=city,
-                                       label=f"{hi_label if lang == 'hi' else city} ✓",
+                                       label=f"{city if lang == 'en' else hi_label} ✓",
                                        reply=question.get(nxt("city") or "", ""), next_step=nxt("city"))
             place = rules.extract_place(text)  # any other town the rider names ("Satara")
             if place and 1 <= len(place.split()) <= 3 and not _has(place, sum((w for w in _VEHICLE.values()), [])):

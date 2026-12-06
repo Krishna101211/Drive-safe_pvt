@@ -1,6 +1,6 @@
 /* Copied from design/tokens.css (the source of truth). Keep both in sync. */
 /* DriveSafe "Monsoon Light" design tokens. See DESIGN_RULES.md before changing anything here. */
-@import url('https://fonts.googleapis.com/css2?family=Yatra+One&family=Hind:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Yatra+One&family=Hind:wght@400;500;600;700&display=swap');
 
 :root {
   /* colour */

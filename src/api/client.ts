@@ -53,13 +53,27 @@ export async function postTurn(body: TurnRequest): Promise<TurnResponse> {
 }
 
 /** WAV -> text via Sarvam, then Groq. 501 = key not set, 503 = budget used / provider down, 422 = no speech. */
-export async function postTranscribe(clip: Blob, lang: Lang, keyterms: string[], signal: AbortSignal) {
+export type TranscribeResult = {
+  text: string;
+  provider: string;
+  confidence: number;
+  language: 'en' | 'hi' | 'mr' | null;
+  /** loud background: suggest the headset mic */
+  noisy?: boolean;
+  /** place names fixed after speech-to-text, "heard → fixed" */
+  corrections?: string[];
+};
+
+/** `city` only fixes mis-heard place names afterwards; it is NOT sent to the engine as a hint (hints made Sarvam
+ * "hear" the city in road noise). */
+export async function postTranscribe(clip: Blob, lang: Lang, keyterms: string[], signal: AbortSignal, city?: string | null) {
   const form = new FormData();
   form.append('audio', clip, 'clip.wav');
   form.append('lang', lang);
   if (keyterms.length) form.append('keyterms', JSON.stringify(keyterms));
+  if (city) form.append('city', city);
   const r = await fetch(`${API_BASE}/api/v1/transcribe`, { method: 'POST', body: form, signal });
-  return json<{ text: string; provider: string; confidence: number; language: 'en' | 'hi' | null }>(r);
+  return json<TranscribeResult>(r);
 }
 
 /** Text -> WAV (Sarvam). The server caches every sentence, so each is paid for once. */

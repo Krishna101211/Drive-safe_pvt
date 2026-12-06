@@ -10,9 +10,16 @@ import { isNative } from './native/DriveSafeNative';
 
 /** The Android app has its own screens (design/app); loaded only inside the APK. */
 const AppRoot = lazy(() => import('./app/AppRoot'));
+/** ?gallery=<screen>: every Android screen with sample data, for checking the design on a laptop (src/app/Gallery.tsx). */
+const Gallery = lazy(() => import('./app/Gallery'));
 
 export default function App() {
-  return isNative() ? <Suspense fallback={null}><AppRoot /></Suspense> : <Website />;
+  const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+  if (!isNative() && q.has('gallery')) {
+    return <Suspense fallback={null}><Gallery name={q.get('gallery') ?? 'off'} theme={q.get('theme') === 'dark' ? 'dark' : 'light'} width={Number(q.get('w')) || undefined} /></Suspense>;
+  }
+  // ?app: the Android app's own screens in a browser (setup with the real backend; phone features do nothing)
+  return isNative() || q.has('app') ? <Suspense fallback={null}><AppRoot /></Suspense> : <Website />;
 }
 
 /** The website: opens straight on the "Just say it." voice stage (design), the landing page below it. */

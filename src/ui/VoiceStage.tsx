@@ -17,10 +17,10 @@ const PHRASES: { kind: AppKind; text: string }[] = [
 
 /** The "Opens" row. A tap starts that kind of request. */
 const OPENS: { kind: AppKind; label: string; say: Record<UiLang, string> }[] = [
-  { kind: 'maps', label: 'Maps', say: { hi: 'मैप्स खोलो', en: 'Open maps' } },
-  { kind: 'call', label: 'Call', say: { hi: 'कॉल करो', en: 'Make a call' } },
-  { kind: 'telegram', label: 'Telegram', say: { hi: 'मैसेज भेजो', en: 'Send a message' } },
-  { kind: 'ride', label: 'Ride', say: { hi: 'कैब बुक करो', en: 'Book a cab' } },
+  { kind: 'maps', label: 'Maps', say: { hi: 'मैप्स खोलो', en: 'Open maps', mr: 'मॅप्स उघड' } },
+  { kind: 'call', label: 'Call', say: { hi: 'कॉल करो', en: 'Make a call', mr: 'कॉल कर' } },
+  { kind: 'telegram', label: 'Telegram', say: { hi: 'मैसेज भेजो', en: 'Send a message', mr: 'मेसेज पाठव' } },
+  { kind: 'ride', label: 'Ride', say: { hi: 'कैब बुक करो', en: 'Book a cab', mr: 'कॅब बुक कर' } },
 ];
 
 function orbState(s: Snapshot): OrbState {

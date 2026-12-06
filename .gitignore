@@ -14,3 +14,9 @@ backend/data
 __pycache__/
 .pytest_cache/
 *.db
+
+# Team-only research PDFs (competitor lists, win plan): never committed
+pdf/
+
+# teammates' code drops (already merged)
+Drive-safe.zip

@@ -91,8 +91,24 @@ def _tokens(name: str) -> list[str]:
 # ---------------- matching ----------------
 
 _NOISE = {"ji", "जी", "bhai", "भाई", "sir", "सर", "madam", "मैडम", "didi", "दीदी", "bhaiya", "भैया", "ko", "को",
-          "sirf", "सिर्फ", "सिर्फ़", "just", "only", "wala", "wale", "wali", "वाला", "वाले", "वाली", "the"}
+          "sirf", "सिर्फ", "सिर्फ़", "just", "only", "wala", "wale", "wali", "वाला", "वाले", "वाली", "the",
+          # Marathi: "ला" written apart, and respect words ("Rahul भाऊ", "Sunita ताई", "Patil साहेब")
+          "ला", "la", "भाऊ", "bhau", "दादा", "dada", "ताई", "tai", "साहेब", "saheb", "राव", "rao", "मावशी", "mavshi"}
 MIN_SCORE = 0.75
+
+
+# Marathi joins the ending to the name: "राहुलला" (to Rahul), "आईला", "दादांना", "सुरेशकडे", "राहुलचा".
+_MR_NAME_ENDINGS = ("ांना", "कडे", "ला", "ना", "चा", "ची", "चे", "च्या")
+
+
+def _strip_name_ending(word: str) -> str:
+    if any("ऀ" <= ch <= "ॿ" for ch in word):
+        for end in _MR_NAME_ENDINGS:
+            if word.endswith(end) and len(word) - len(end) >= 2:
+                return word[: -len(end)]
+    elif len(word) > 4 and word.endswith(("la", "na")):  # Roman Marathi: "Rahulla", "Aaila"
+        return word[:-2]
+    return word
 
 
 def match_names(query: str, names: list[list[str]]) -> list[int]:
@@ -101,12 +117,46 @@ def match_names(query: str, names: list[list[str]]) -> list[int]:
     names[i] = the contact's name plus its aliases. Every word the rider said must match some word of the name:
     exact / prefix match on the sound key first; if no contact matches that way, the closest-sounding ones
     (score >= MIN_SCORE, and within 0.05 of the best, so 'Shrayas' -> 'Shreyas' but two similar names both come back).
+    Marathi endings are tried only after the words as heard: "शीला" (a name) is never cut, "राहुलला" finds Rahul.
     """
     words = [w for w in normalize(query).split() if w not in _NOISE]
-    q = [k for k in (sound_key(w) for w in words) if k]
+    stripped = [_strip_name_ending(w) for w in words]
+    keys = [[t for nm in group for t in _tokens(nm)] for group in names]
+    tries = [words] + ([stripped] if stripped != words else [])
+    for ws in tries:
+        q = [k for k in (sound_key(w) for w in ws) if k]
+        r = _exact(q, keys, names)
+        if r:
+            return r
+    for ws in tries:
+        q = [k for k in (sound_key(w) for w in ws) if k]
+        r = _closest(q, keys)
+        if r:
+            return r
+    # last try: the consonant outline. Speech-to-text often swaps the soft sounds of a name it does not know
+    # ("Kaiyala" heard as "Kavaly" / "Kavalyala"): drop vowels and v / y / h, keep the first letter and the rest.
+    # Only a last resort, and DriveSafe still asks "Kaiyala ला कॉल करू?" before doing anything.
+    for ws in tries:
+        q = [k for k in (_outline(sound_key(w)) for w in ws) if len(k) >= 2]
+        if not q:
+            continue
+        hits = [i for i, group in enumerate(names)
+                if any(_outline(t) == qk for qk in q for nm in group for t in _tokens(nm))]
+        if hits and len(q) == 1:
+            return hits
+    return []
+
+
+def _outline(key: str) -> str:
+    """'keial' (Kaiyala) / 'kavali' (Kavaly) -> 'kl': the first letter plus the hard consonants."""
+    if not key:
+        return ""
+    return key[0] + re.sub(r"[aeiouvyh]", "", key[1:])
+
+
+def _exact(q: list[str], keys: list[list[str]], names: list[list[str]]) -> list[int]:
     if not q:
         return []
-    keys = [[t for nm in group for t in _tokens(nm)] for group in names]
 
     # a word matches the start of a name word only when it has 3+ letters: "पे" must not find "Peth"
     def hit(qk: str, t: str) -> bool:
@@ -117,7 +167,12 @@ def match_names(query: str, names: list[list[str]]) -> list[int]:
         # "Aditya Zope" said and saved exactly like that: it wins over "Aditya Zope Gym" / "... College"
         whole = [i for i in exact if any(_tokens(nm) == q for nm in names[i])]
         return whole or exact
+    return []
 
+
+def _closest(q: list[str], keys: list[list[str]]) -> list[int]:
+    if not q:
+        return []
     scored: list[tuple[float, int]] = []
     for i, ts in enumerate(keys):
         if not ts:

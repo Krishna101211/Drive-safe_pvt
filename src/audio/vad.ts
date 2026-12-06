@@ -1,3 +1,5 @@
+import type { Noise } from '../core/types';
+
 export type VadStatus = 'waiting' | 'speaking' | 'ended' | 'timeout';
 
 export type VadOptions = {
@@ -11,6 +13,14 @@ export type VadOptions = {
   maxWaitMs?: number;
   maxSpeechMs?: number;
 };
+
+/** Same rule as the Android recorder (NoiseGate.java). Levels are 0..1. */
+export function noiseLevel(noise: number, speech: number): Noise {
+  const snr = 20 * Math.log10(Math.max(1e-6, speech) / Math.max(1e-6, noise));
+  if (snr < 8 || noise > 0.045) return 'loud';
+  if (snr < 15 || noise > 0.012) return 'noisy';
+  return 'quiet';
+}
 
 export const rms = (f: Float32Array): number => {
   let s = 0;
@@ -31,6 +41,11 @@ export class EnergyVad {
   private silenceMs = 0;
   private startedAtFrame = -1;
   private frames = 0;
+  private noiseAtStart = 0.005;
+  private voicedSum = 0;
+  private voicedFrames = 0;
+  private voicedMs = 0;
+  private levels: number[] = [];
   status: VadStatus = 'waiting';
 
   constructor(o: VadOptions) {
@@ -40,6 +55,28 @@ export class EnergyVad {
   /** Index of the first frame that contained speech (-1 if none yet). */
   get speechStartFrame(): number {
     return this.startedAtFrame;
+  }
+
+  /** How far the voice stood above the background: DriveSafe asks the rider to speak up when it was not much. */
+  get noise(): Noise {
+    return noiseLevel(this.noiseAtStart, this.voicedFrames ? this.voicedSum / this.voicedFrames : 0);
+  }
+
+  /** Flat sounds (horn, engine) thrown away so far. */
+  dropped = 0;
+
+  private voiced(level: number, ms: number): void {
+    this.voicedSum += level;
+    this.voicedFrames++;
+    this.voicedMs += ms;
+    this.levels.push(level);
+  }
+
+  /** A horn stays at full level almost all the time; a voice is there only at the top of each syllable. */
+  private flat(): boolean {
+    if (this.voicedMs < 400) return false;
+    const peak = Math.max(...this.levels);
+    return this.levels.filter((l) => l * 1.4 >= peak).length >= this.levels.length * 0.8;
   }
 
   push(frame: Float32Array): VadStatus {
@@ -53,7 +90,15 @@ export class EnergyVad {
     if (this.status === 'waiting') {
       if (loud) {
         this.speechMs += ms;
-        if (this.startedAtFrame < 0) this.startedAtFrame = this.frames;
+        if (this.startedAtFrame < 0) {
+          this.startedAtFrame = this.frames;
+          this.noiseAtStart = this.floor;
+          this.voicedSum = 0;
+          this.voicedFrames = 0;
+          this.voicedMs = 0;
+          this.levels = [];
+        }
+        this.voiced(level, ms);
         if (this.speechMs >= this.o.minSpeechMs) this.status = 'speaking';
       } else {
         this.speechMs = 0;
@@ -64,7 +109,17 @@ export class EnergyVad {
     } else if (this.status === 'speaking') {
       this.speechMs += ms;
       this.silenceMs = loud ? 0 : this.silenceMs + ms;
-      if (this.silenceMs >= this.o.endSilenceMs || this.speechMs >= this.o.maxSpeechMs) this.status = 'ended';
+      if (loud) this.voiced(level, ms);
+      const ended = this.silenceMs >= this.o.endSilenceMs || this.speechMs >= this.o.maxSpeechMs;
+      if (this.flat() && (ended || this.voicedMs >= 1000)) {
+        // a horn or a roar of traffic, not a voice: drop it and treat that level as the new background
+        this.floor = Math.max(this.floor, (this.voicedSum / this.voicedFrames / this.o.noiseFactor) * 1.2);
+        this.status = 'waiting';
+        this.speechMs = 0;
+        this.silenceMs = 0;
+        this.startedAtFrame = -1;
+        this.dropped++;
+      } else if (ended) this.status = 'ended';
     }
     this.frames++;
     return this.status;

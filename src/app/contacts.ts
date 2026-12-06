@@ -35,11 +35,66 @@ export function preloadContacts(): void {
   if (remembered() && contacts === null) void load();
 }
 
-const withContacts = (req: TurnRequest): TurnRequest => ({
-  ...req,
-  platform: 'android',
-  profile: contacts && contacts.length ? { ...req.profile, contacts } : req.profile,
-});
+/* ---- the person the rider names may not be in the first 200 contacts (favourites, then A-Z) ---- */
+
+// Devanagari -> rough English letters, enough to search a contact saved as "Vishal" from "विशाल"
+const V: Record<string, string> = { 'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ऑ': 'o' };
+const M: Record<string, string> = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ृ': 'ri' };
+const C: Record<string, string> = { 'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ट': 't', 'ठ': 'th',
+  'ड': 'd', 'ढ': 'dh', 'ण': 'n', 'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n', 'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm',
+  'य': 'y', 'र': 'r', 'ल': 'l', 'ळ': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h', 'क़': 'q', 'ज़': 'z', 'फ़': 'f' };
+export function toLatin(word: string): string {
+  let out = '';
+  const ch = Array.from(word.normalize('NFC').replace(/\u093C/g, ''));
+  for (let i = 0; i < ch.length; i++) {
+    const c = ch[i];
+    if (C[c]) {
+      out += C[c];
+      const n = ch[i + 1];
+      if (n && M[n]) { out += M[n]; i++; } else if (n === '\u094D') { i++; } else if (n && n !== 'ं' && i + 1 < ch.length) out += 'a';
+    } else out += V[c] ?? M[c] ?? (/[a-z0-9]/i.test(c) ? c : c === 'ं' || c === 'ँ' ? 'n' : '');
+  }
+  return out.toLowerCase();
+}
+
+// words that are never a name (commands, "to", respect words), in the languages riders speak
+const NOT_A_NAME = new Set(['call', 'phone', 'karo', 'kar', 'lagao', 'lav', 'ko', 'la', 'message', 'bhejo', 'bolo', 'sang', 'pathav',
+  'kholo', 'sir', 'ji', 'bhai', 'bhaiya', 'dada', 'tai', 'please', 'emergency', 'contact', 'banao', 'banav', 'aur', 'and', 'the', 'to',
+  'कॉल', 'काल', 'फोन', 'फ़ोन', 'करो', 'कर', 'करा', 'लगाओ', 'लाव', 'लावा', 'को', 'ला', 'मैसेज', 'मेसेज', 'भेजो', 'बोलो', 'सांग', 'सांगा',
+  'पाठव', 'सर', 'जी', 'भाई', 'भैया', 'दादा', 'ताई', 'इमरजेंसी', 'इमर्जन्सी', 'कॉन्टैक्ट', 'कॉन्टॅक्ट', 'बनाओ', 'बनव', 'और', 'आणि', 'मुझे', 'मला']);
+
+/** Up to 4 short search keys from what the rider said: "विशाल सरला फोन लाव" -> ["vis"]. */
+export function nameKeys(text: string): string[] {
+  const keys: string[] = [];
+  for (const raw of (text || '').split(/[\s,.।?!]+/)) {
+    let w = raw.trim();
+    if (!w || NOT_A_NAME.has(w.toLowerCase())) continue;
+    w = w.replace(/(ला|ना|ले|को|कडे|चा|ची|चे|ने)$/u, '');           // "विशालला" -> "विशाल"
+    if (!w || NOT_A_NAME.has(w.toLowerCase())) continue;            // "सरला" -> "सर" (sir): not a name either
+    const latin = /[\u0900-\u097F]/.test(w) ? toLatin(w) : w.toLowerCase().replace(/[^a-z]/g, '');
+    if (latin.length < 3 || NOT_A_NAME.has(latin)) continue;
+    const k = latin.slice(0, 3);
+    if (!keys.includes(k)) keys.push(k);
+    if (keys.length >= 4) break;
+  }
+  return keys;
+}
+
+async function spokenContacts(text: string | undefined): Promise<Contact[]> {
+  if (!text || contacts === null) return []; // never asked / not allowed: nothing to search
+  const keys = nameKeys(text);
+  if (!keys.length) return [];
+  const lists = await Promise.all(keys.map((q) => DriveSafeNative.searchContacts({ query: q }).then((r) => r.contacts).catch(() => [])));
+  return lists.flat();
+}
+
+async function withContacts(req: TurnRequest): Promise<TurnRequest> {
+  const base = contacts ?? [];
+  const extra = await spokenContacts(req.text);
+  const seen = new Set<string>();
+  const merged = [...extra, ...base].filter((c) => !seen.has(c.phone) && seen.add(c.phone)).slice(0, 200);
+  return { ...req, platform: 'android', profile: merged.length ? { ...req.profile, contacts: merged } : req.profile };
+}
 
 /**
  * POST /api/v1/turn for the Android app. If the backend says this is a call or message and we have not asked for
@@ -47,14 +102,14 @@ const withContacts = (req: TurnRequest): TurnRequest => ({
  */
 export async function brainWithContacts(req: TurnRequest): Promise<TurnResponse> {
   trace('turn ->', { text: req.text ?? req.event, pending: req.context?.pending?.ask ?? null, contacts: contacts?.length ?? 0 });
-  const res = await postTurn(withContacts(req));
+  const res = await postTurn(await withContacts(req));
   trace('turn <-', { intent: res.intent?.intent, action: res.action?.type ?? null, auto: res.action?.auto ?? null, expect: res.expect, reply: res.reply });
   const intent = res.intent?.intent;
   if ((intent === 'call' || intent === 'message') && contacts === null && !asked) {
     asked = true;
     await load();
     const loaded = contacts as Contact[] | null; // set by load() above
-    if (loaded && loaded.length) return postTurn(withContacts(req));
+    if (loaded && loaded.length) return postTurn(await withContacts(req));
   }
   return res;
 }

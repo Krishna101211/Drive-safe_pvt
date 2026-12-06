@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Lang = Literal["hi", "en", "hinglish"]
+Lang = Literal["hi", "en", "hinglish", "mr"]
 # What DriveSafe just asked: request = "what do you need?", destination = "where to?", query = "what to find?",
 # confirm = a yes/no card, who = "whom?", message = "what should I write?", pick = "which Ramesh?"
 Asked = Literal["request", "destination", "query", "confirm", "who", "message", "pick"]
@@ -28,6 +28,14 @@ class Contact(BaseModel):
     aliases: list[str] = Field(default_factory=list, max_length=5, description="Other spellings, e.g. Hindi")
 
 
+class CallInfo(BaseModel):
+    """One call from the phone's call log (read on the phone; only this one call is sent, for the reply)."""
+    name: str = Field(default="", max_length=60, description='"" = not in contacts (said as "unknown number")')
+    phone: str = Field(default="", max_length=20)
+    kind: Literal["missed", "incoming", "outgoing"] = "missed"
+    minutes_ago: int = Field(default=0, ge=0)
+
+
 class Profile(BaseModel):
     city: str | None = Field(default=None, max_length=60, description='Added to spoken places: "FC Road" -> "FC Road, Pune"')
     vehicle: Literal["bike", "car"] = "bike"
@@ -35,13 +43,16 @@ class Profile(BaseModel):
     places: list[SavedPlace] = Field(default_factory=list, max_length=20)
     contacts: list[Contact] = Field(default_factory=list, max_length=200,
                                     description="The rider's contacts (Android app). Empty = demo contacts")
+    emergency_contacts: list[Contact] = Field(default_factory=list, max_length=5,
+                                              description="People SOS calls and texts, in order. Kept on the phone; "
+                                                          "sent with each request, never stored on the server")
 
 
 class Pending(BaseModel):
     """What DriveSafe just asked, plus what the rider already told us (kept while we ask for the missing part)."""
     ask: Asked
     intent: Literal["directions", "change_destination", "search_nearby", "show_place", "route_info", "traffic",
-                    "call", "message", "ride"] | None = None
+                    "call", "message", "ride", "incoming_call", "sos", "crash_check", "emergency_contact"] | None = None
     destination: str | None = None
     origin: str | None = None
     mode: Mode | None = None
@@ -62,17 +73,29 @@ class Context(BaseModel):
 
 
 class TurnRequest(BaseModel):
-    event: Literal["utterance", "start"] = Field(default="utterance", description='"start" = the app opens the conversation')
+    event: Literal["utterance", "start", "incoming_call", "crash", "sos_fired", "call_info"] = Field(
+        default="utterance", description='"start" = the app opens the conversation; "incoming_call" = the phone rings '
+                                         '(Android): DriveSafe asks whether to answer; "crash" = the phone felt a hard '
+                                         'fall (DriveSafe asks "are you okay?"); "sos_fired" = the phone sent the SOS '
+                                         'by itself because nobody answered')
+    caller: Contact | None = Field(default=None, description='event "incoming_call": who is calling (name "" = unknown)')
+    call_info: CallInfo | None = Field(default=None, description='event "call_info": the call the phone found after '
+                                                                 '"who called me?" (null = no recent call)')
     text: str = Field(default="", max_length=500)
     lang: Lang = "hi"
     context: Context | None = None
     profile: Profile = Field(default_factory=Profile)
     platform: Literal["web", "android"] = Field(default="web", description='"android": places calls / sends SMS after हाँ, avoids tolls')
-    spoken_lang: Literal["en", "hi"] | None = Field(default=None, description="Language detected by speech-to-text; DriveSafe replies in it")
+    spoken_lang: Literal["en", "hi", "mr"] | None = Field(default=None, description="Language detected by speech-to-text; DriveSafe replies in it")
+    stt_confidence: float | None = Field(default=None, ge=0, le=1, description="Speech-to-text confidence (0 = none given). A low-confidence 'हाँ' is never trusted")
+    noise: Literal["quiet", "noisy", "loud"] = Field(
+        default="quiet", description="How far the voice stood above the road, measured by the recorder. In noise "
+                                     'DriveSafe asks the rider to speak up instead of only saying "didn\'t understand"')
 
 
 class Action(BaseModel):
-    type: Literal["directions", "route_preview", "open_maps", "search", "show_place", "traffic", "call", "message", "ride"]
+    type: Literal["directions", "route_preview", "open_maps", "search", "show_place", "traffic", "call", "message", "ride",
+                  "answer_call", "reject_call", "sos", "read_calls"]
     label: str
     web_url: str = Field(description="Open this on the website (Maps URL, tel:, t.me link)")
     android_uri: str = Field(description="Android Intent.ACTION_VIEW: google.navigation: / geo: / tel: / t.me / Maps URL")
@@ -87,6 +110,9 @@ class Action(BaseModel):
     auto: bool = Field(default=False, description="Android: the rider already said हाँ, so the app places the call "
                                                   "(ACTION_CALL) / sends the SMS itself. Website: never (browsers can't)")
     channel: Literal["sms", "telegram"] | None = Field(default=None, description="for messages: sms (sent by the app) or telegram (typed)")
+    contacts: list[Contact] = Field(default_factory=list, description="sos: who gets the location SMS (all) and the call (first)")
+    delay_s: int = Field(default=0, description="sos: seconds the phone waits before sending, so the rider can say ना. "
+                                                "0 = now. Empty contacts = the 112 dial screen opens (never dialled by itself)")
 
 
 class Card(BaseModel):
@@ -118,6 +144,7 @@ class Ui(BaseModel):
     handoff: Handoff | None = None
     try_saying: list[str] = Field(default_factory=list, description="Example phrases ('Try saying' chips)")
     tries: dict[str, int] | None = Field(default=None, description='{"used": 1, "max": 2} after a miss')
+    countdown: int | None = Field(default=None, description="Seconds until the phone sends the SOS by itself (show it on the card)")
 
 
 class TurnResponse(BaseModel):
@@ -130,6 +157,8 @@ class TurnResponse(BaseModel):
     expect: Asked | None = Field(default=None, description="what DriveSafe asked; null = nothing open")
     understood_by: Literal["rules", "llm", "none"] = "rules"
     ui: Ui
+    profile_update: dict | None = Field(default=None, description='Save this on the device, e.g. {"emergency_contacts": [...]}. '
+                                                                  "The server keeps nothing")
 
 
 class TranscribeResponse(BaseModel):
@@ -137,12 +166,16 @@ class TranscribeResponse(BaseModel):
     provider: str
     confidence: float = Field(description="0..1, 0 = provider gives none")
     language: str | None = None
+    noisy: bool = Field(default=False, description="Loud background noise: suggest the headset mic or push-to-talk")
+    corrections: list[str] = Field(default_factory=list, description='Place names fixed after speech-to-text, "heard → fixed"')
 
 
 class VoiceTurnResponse(TurnResponse):
     transcript: str
     provider: str
     confidence: float
+    noisy: bool = False
+    corrections: list[str] = Field(default_factory=list)
 
 
 class SpeakRequest(BaseModel):

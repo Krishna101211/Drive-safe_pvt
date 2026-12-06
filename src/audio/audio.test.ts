@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { EnergyVad } from './vad';
+import { EnergyVad, noiseLevel } from './vad';
 import { encodeWav } from './wav';
 
 const SR = 16000;
 const frame = (amp: number, n = 1600) => Float32Array.from({ length: n }, (_, i) => amp * Math.sin(i / 3)); // 100 ms
+
+/** A voice rises and falls with every syllable (a horn does not: see "drops a horn"). */
+const syllables = (v: EnergyVad, amp: number, bg: number, n: number) => {
+  for (let i = 0; i < n; i++) v.push(frame(i % 3 === 2 ? Math.max(bg, amp * 0.3) : i % 3 === 1 ? amp * 0.6 : amp));
+};
 
 describe('EnergyVad', () => {
   it('times out on pure silence', () => {
@@ -15,8 +20,8 @@ describe('EnergyVad', () => {
   it('detects speech then ends after a pause', () => {
     const v = new EnergyVad({ sampleRate: SR });
     for (let i = 0; i < 3; i++) v.push(frame(0.001));
-    let s = 'waiting';
-    for (let i = 0; i < 5; i++) s = v.push(frame(0.2));
+    syllables(v, 0.2, 0.001, 5);
+    let s: string = v.status;
     expect(s).toBe('speaking');
     for (let i = 0; i < 9; i++) s = v.push(frame(0.001));
     expect(s).toBe('ended');
@@ -47,5 +52,37 @@ describe('encodeWav', () => {
     expect(v.getUint16(22, true)).toBe(1);
     expect(v.getUint32(40, true)).toBe(3200);
     expect(buf.byteLength).toBe(44 + 3200);
+  });
+});
+
+describe('noise level', () => {
+  it('rates the voice against the background, like the Android recorder', () => {
+    expect(noiseLevel(0.002, 0.1)).toBe('quiet');
+    expect(noiseLevel(0.015, 0.12)).toBe('noisy');
+    expect(noiseLevel(0.055, 0.12)).toBe('loud');
+    expect(noiseLevel(0.01, 0.02)).toBe('loud'); // quiet place, but the voice barely stood out
+  });
+  it('the recorder reports quiet in a room and not quiet over traffic', () => {
+    const run = (bg: number, voice: number) => {
+      const v = new EnergyVad({ sampleRate: SR, maxWaitMs: 60000 });
+      for (let i = 0; i < 60; i++) v.push(frame(bg));
+      syllables(v, voice, bg, 9);
+      for (let i = 0; i < 9; i++) v.push(frame(bg));
+      expect(v.status).toBe('ended');
+      return v.noise;
+    };
+    expect(run(0.001, 0.2)).toBe('quiet');
+    expect(run(0.05, 0.6)).not.toBe('quiet');
+  });
+  it('drops a horn (a flat sound) and still hears the voice after it', () => {
+    const v = new EnergyVad({ sampleRate: SR, maxWaitMs: 60000 });
+    for (let i = 0; i < 5; i++) v.push(frame(0.002));
+    for (let i = 0; i < 12; i++) v.push(frame(0.3)); // 1.2 s horn
+    expect(v.status).toBe('waiting');
+    expect(v.dropped).toBe(1);
+    for (let i = 0; i < 40; i++) v.push(frame(0.002)); // the background settles again
+    syllables(v, 0.5, 0.002, 9);
+    for (let i = 0; i < 9; i++) v.push(frame(0.002));
+    expect(v.status).toBe('ended');
   });
 });

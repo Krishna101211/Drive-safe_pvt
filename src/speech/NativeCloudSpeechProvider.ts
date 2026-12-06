@@ -21,7 +21,13 @@ function wavBlob(base64: string): Blob {
 export class NativeCloudSpeechProvider implements SpeechProvider {
   readonly name = 'Sarvam / Groq';
 
-  constructor(private keyterms: () => string[] = () => []) {}
+  constructor(
+    private keyterms: () => string[] = () => [],
+    /** the rider's city: only used to fix mis-heard place names */
+    private city: () => string | null = () => null,
+    /** loud background, or which mic was used: the app shows a hint */
+    private onAudio: (info: { noisy: boolean; route: 'bluetooth' | 'phone' }) => void = () => undefined,
+  ) {}
 
   isSupported(): boolean {
     return isNative();
@@ -32,9 +38,18 @@ export class NativeCloudSpeechProvider implements SpeechProvider {
     const onAbort = () => void DriveSafeNative.stopRecording().catch(() => undefined);
     signal.addEventListener('abort', onAbort);
     let wav: string;
+    let noisy = false;
+    let route: 'bluetooth' | 'phone' = 'phone';
+    let noise: Heard['noise'];
     try {
-      // 0.6 s of quiet ends the sentence: a short "हाँ" is sent quickly
-      wav = (await DriveSafeNative.recordUtterance({ endSilenceMs: 600 })).wav;
+      // 0.7 s of quiet ends the sentence: a short "हाँ" is sent quickly, a pause between words is not cut
+      const rec = await DriveSafeNative.recordUtterance({ endSilenceMs: 700 });
+      wav = rec.wav;
+      noisy = rec.noisy;
+      route = rec.route;
+      noise = rec.noise;
+      trace('recorded', { route: rec.route, noisy: rec.noisy, noise: rec.noise, snr: rec.snr, why: rec.why });
+      this.onAudio({ noisy: rec.noisy, route: rec.route });
     } catch (e) {
       if (signal.aborted) throw new SpeechError('aborted');
       const code = String((e as Error)?.message ?? 'unknown') as SpeechErrorCode;
@@ -44,11 +59,12 @@ export class NativeCloudSpeechProvider implements SpeechProvider {
     }
     if (signal.aborted) throw new SpeechError('aborted');
     try {
-      const r = await postTranscribe(wavBlob(wav), lang, this.keyterms(), signal);
+      const r = await postTranscribe(wavBlob(wav), lang, this.keyterms(), signal, this.city());
       const text = r.text.trim();
-      trace('heard', { text, provider: r.provider });
+      trace('heard', { text, provider: r.provider, fixes: r.corrections });
+      if (r.noisy && !noisy) this.onAudio({ noisy: true, route });
       if (!text) throw new SpeechError('no-speech');
-      return { text, confidence: r.confidence, provider: r.provider, language: r.language };
+      return { text, confidence: r.confidence, provider: r.provider, language: r.language, noise };
     } catch (e) {
       if (e instanceof SpeechError) throw e;
       if (signal.aborted) throw new SpeechError('aborted');

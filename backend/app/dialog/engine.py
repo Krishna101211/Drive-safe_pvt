@@ -23,9 +23,13 @@ from ..nlu.names import clean_message, match_names
 from ..nlu.text import normalize
 from ..schemas import Action, Card, Contact, Context, Handoff, Pending, TurnRequest, TurnResponse, Ui
 from . import actions
-from .replies import AND, HANDOFF, STATUS, TRY_SAYING, YES_NO_HINT, label, render
+from .replies import (AND, CRASH_HINT, HANDOFF, SOS_HINT, STATUS, STATUS_LANG, TRY_SAYING, UNKNOWN_CALLER, YES_NO_HINT, ago, label,
+                      render)
 
 MAX_MISSES = 2  # "didn't understand" twice in a row -> stop asking (design: "Try 1 of 2")
+MIN_YES_CONFIDENCE = 0.45  # a "हाँ" heard with less speech-to-text confidence is asked again, never acted on
+MAX_EMERGENCY_CONTACTS = 3
+_SAFETY_INTENTS = ("sos", "crash_check")
 _VEHICLE_MODE = {"bike": "two_wheeler", "car": "driving"}
 _ROUTE_INTENTS = ("directions", "change_destination")
 _PLACE_INTENTS = ("directions", "change_destination", "show_place", "route_info", "traffic")
@@ -35,14 +39,21 @@ _MAPS_ACTIONS = ("directions", "route_preview", "open_maps", "search", "show_pla
 UnderstandFn = Callable[[str, str], Awaitable[dict | None]]
 
 
+def _says_hindi(text: str) -> bool:
+    """True when the sentence has a word only Hindi uses (है, मुझे, नहीं, करो...), not just a place or a name."""
+    return any(w in rules._HI_ONLY for w in normalize(text).split())
+
+
 async def run_turn(req: TurnRequest, *, features: dict[str, bool], job: dict,
-                   understand: UnderstandFn | None = None) -> TurnResponse:
-    return await _Turn(req, features, job, understand).run()
+                   understand: UnderstandFn | None = None, min_confidence: float = MIN_YES_CONFIDENCE) -> TurnResponse:
+    return await _Turn(req, features, job, understand, min_confidence).run()
 
 
 class _Turn:
-    def __init__(self, req: TurnRequest, features: dict[str, bool], job: dict, understand: UnderstandFn | None):
+    def __init__(self, req: TurnRequest, features: dict[str, bool], job: dict, understand: UnderstandFn | None,
+                 min_confidence: float = MIN_YES_CONFIDENCE):
         self.req, self.features, self.job, self.understand = req, features, job, understand
+        self.min_confidence = min_confidence
         self.lang = req.lang
         self.ctx = req.context or Context()
         self.prof = req.profile
@@ -52,13 +63,15 @@ class _Turn:
 
     # =============== output ===============
     def out(self, text: str, *, pending: Pending | None = None, action: Action | None = None, end: bool = False,
-            misses: int = 0, screen: str | None = None, card: Card | None = None) -> TurnResponse:
+            misses: int = 0, screen: str | None = None, card: Card | None = None, countdown: int | None = None,
+            profile_update: dict | None = None) -> TurnResponse:
         if end:
             pending = None
+        phone_ctl = bool(action and action.type in ("answer_call", "reject_call"))  # no app opens: no hand-off card
         if screen is None:
-            screen = "confirm" if pending and pending.ask == "confirm" else ("handoff" if action else "listening")
-        ui = Ui(screen=screen, highlight=self.highlight, status=self._status(screen, action, misses), card=card,
-                handoff=self._handoff(text, action) if action else None)
+            screen = "confirm" if pending and pending.ask == "confirm" else ("handoff" if action and not phone_ctl else "listening")
+        ui = Ui(screen=screen, highlight=self.highlight, status=self._status(screen, action, misses, pending), card=card,
+                handoff=self._handoff(text, action) if action and not phone_ctl else None, countdown=countdown)
         if screen in ("unclear", "gave_up"):
             ui.try_saying = TRY_SAYING.get(self.lang, TRY_SAYING["en"])
             ui.tries = {"used": min(misses or MAX_MISSES, MAX_MISSES), "max": MAX_MISSES}
@@ -67,7 +80,7 @@ class _Turn:
             context=Context(pending=pending, last_reply=text, misses=misses, lang=self.lang),  # type: ignore[arg-type]
             session="end" if end else "continue", expect=pending.ask if pending else None,
             understood_by=self.by,  # type: ignore[arg-type]
-            ui=ui,
+            ui=ui, profile_update=profile_update,
         )
 
     def say(self, key: str, values: dict[str, str] | None = None, **kw) -> TurnResponse:
@@ -76,20 +89,30 @@ class _Turn:
     def ask(self, key: str, pending: Pending, values: dict[str, str] | None = None, misses: int = 0) -> TurnResponse:
         return self.say(key, values, pending=pending, misses=misses)
 
-    def _status(self, screen: str, action: Action | None, misses: int) -> str:
+    def _status(self, screen: str, action: Action | None, misses: int, pending: Pending | None = None) -> str:
+        st = STATUS_LANG.get(self.lang, STATUS)  # Marathi / English riders see their own language
+        if screen == "confirm" and pending and pending.intent in _SAFETY_INTENTS:
+            return st["sos_armed" if pending.intent == "sos" else "crash_check"]
         if screen == "handoff" and action:
+            if action.type == "sos":
+                return st["handoff_sos" if action.contacts else "handoff_112"]
             if action.type == "call":
-                return STATUS["handoff_calling" if action.auto else "handoff_call"]
+                return st["handoff_calling" if action.auto else "handoff_call"]
             if action.type == "message":
-                return STATUS["handoff_sms" if action.auto else "handoff_message"]
+                return st["handoff_sms" if action.auto else "handoff_message"]
             if action.type == "ride":
-                return STATUS["handoff_ride"]
-            return STATUS["handoff_maps"]
+                return st["handoff_ride"]
+            return st["handoff_maps"]
         if screen == "unclear":
-            return STATUS["unclear"].format(used=min(misses, MAX_MISSES), max=MAX_MISSES)
-        return STATUS.get(screen, STATUS["listening"])
+            return st["unclear"].format(used=min(misses, MAX_MISSES), max=MAX_MISSES)
+        return st.get(screen, st["listening"])
 
     def _handoff(self, text: str, action: Action) -> Handoff:
+        if action.type == "sos":
+            prefix, button, hint = HANDOFF["sos" if action.contacts else "sos112"].get(self.lang) or \
+                HANDOFF["sos" if action.contacts else "sos112"]["en"]
+            names = ", ".join(c.name for c in action.contacts) or action.label
+            return Handoff(icon="call", title=text, subtitle=f"{prefix} · {names}", button=button, hint=hint)
         kind = ("calling" if action.auto else "call") if action.type == "call" else \
             ("sms" if action.auto else "telegram") if action.type == "message" else \
             "ride" if action.type == "ride" else "maps"
@@ -107,15 +130,49 @@ class _Turn:
         if self.req.event == "start":
             self.intent = {"intent": "start"}
             return self.ask("askWhat", Pending(ask="request"))
+        if self.req.event == "incoming_call":
+            return self.incoming(self.req.caller)
+        if self.req.event == "call_info":
+            return self.last_call(self.req.call_info)
+
+        safety = bool(self.features.get("sos"))
+        if safety and self.req.event == "crash":  # the phone felt a hard fall (its own countdown is already running)
+            self.lang = self.ctx.lang or self.req.lang
+            return self.crash_check()
+        if safety and self.req.event == "sos_fired":  # nobody answered: the phone has sent the SOS by itself
+            self.lang = self.ctx.lang or self.req.lang
+            return self.sos_sent(act=False)
 
         text = self.req.text.strip()
         self.lang = self.reply_lang(text)
+        p = self.ctx.pending
         ctl = rules.control(text)  # stop / cancel / repeat never wait for the model
         if ctl:
             self.intent = {"intent": ctl}
+            if ctl == "cancel" and p and p.intent in _SAFETY_INTENTS:  # "ruko" = I am fine / don't call anyone
+                self.intent = {"intent": "sos_cancel" if p.intent == "sos" else "crash_ok"}
+                return self.say("sosCancelled" if p.intent == "sos" else "crashOk", end=True)
             return self.control(ctl)
 
-        p = self.ctx.pending
+        if self.req.platform == "android" and not (p and p.ask == "message") and rules.last_call_request(text):
+            # "who called me?": the phone reads its own call log, then sends event "call_info" (one call, no log)
+            self.intent = {"intent": "last_call"}
+            act = Action(type="read_calls", label="calls", web_url="", android_uri="", auto=True)
+            return self.out("", action=act, screen="listening")
+
+        if safety and not (p and p.ask == "message"):  # safety is never left to the AI model, and never waits
+            ec = rules.emergency_contact_request(text)
+            if ec:
+                self.intent = {"intent": "emergency_contact", **ec}
+                return self.emergency_contact(ec["contact"])
+            if rules.is_sos(text):  # said again while the countdown runs, or after a fall: send it now
+                return self.sos(now=bool(p and p.intent in _SAFETY_INTENTS))
+            if p and p.intent == "emergency_contact" and p.ask == "who":  # the answer to "whom?"
+                self.intent = {"intent": "emergency_contact", "contact": text}
+                return self.emergency_contact(rules.extract_place(text) or text)
+
+        if p and p.ask == "confirm" and p.intent in _SAFETY_INTENTS:
+            return await self.on_safety_confirm(p, text)
         if p and p.ask == "confirm":
             return await self.on_confirm(p, text)
         if p and p.ask == "pick":
@@ -134,14 +191,24 @@ class _Turn:
         return self.decide(self.merge(u, text))
 
     def reply_lang(self, text: str) -> str:
-        """Answer in the language the rider spoke: English sentence -> English, Hindi/Hinglish -> Hindi (or Hinglish).
-        Short answers ('ok', 'हाँ') keep the conversation's language."""
+        """Answer in the language the rider spoke: English -> English, Marathi -> Marathi, Hindi -> Hindi (or Hinglish).
+        Short answers ('ok', 'हाँ') and bare place names keep the conversation's language."""
         if self.ctx.pending and self.ctx.pending.ask == "message":
             return self.ctx.lang or self.req.lang  # a dictated message never changes the reply language
-        spoken = self.req.spoken_lang or rules.detect_lang(text)
+        words = rules.detect_lang(text)
+        if words == "mr":  # Marathi words win: speech engines often label Marathi audio as Hindi (same script)
+            return "mr"
+        spoken = self.req.spoken_lang or words
         if spoken == "en":
             return "en"
+        if spoken == "mr":
+            return "mr"
+        marathi_rider = "mr" in (self.req.lang, self.ctx.lang)
         if spoken == "hi":
+            if words == "hi" and _says_hindi(text):
+                return self.req.lang if self.req.lang in ("hi", "hinglish") else "hi"
+            if marathi_rider:  # "शिवाजीनगर" / "हो": nothing Hindi about it, keep the rider's Marathi
+                return "mr"
             return self.req.lang if self.req.lang in ("hi", "hinglish") else "hi"
         return self.ctx.lang or self.req.lang
 
@@ -237,11 +304,15 @@ class _Turn:
         self.by = "none"
         if misses >= MAX_MISSES:
             return self.say("gaveUp", end=True, screen="gave_up", misses=misses)
-        return self.say("unclear", pending=pending or self.ctx.pending, misses=misses, screen="unclear")
+        # in traffic "didn't understand" teaches nothing: tell the rider what will help
+        key = "unclearNoisy" if self.req.noise != "quiet" else "unclear"
+        return self.say(key, pending=pending or self.ctx.pending, misses=misses, screen="unclear")
 
     # =============== yes / no ===============
     async def on_confirm(self, p: Pending, text: str) -> TurnResponse:
         yn = rules.parse_yes_no(text)  # free and instant: yes/no never needs the model
+        if p.intent == "incoming_call":  # the phone rings: "हॅलो" / "उठाओ" pick up, "काटो" / "बाद में" decline
+            yn = rules.incoming_answer(text) or yn
         correction = rules.extract_place(rules.strip_yes_no(text)) if p.intent in _ROUTE_INTENTS else ""
         if p.intent in _ROUTE_INTENTS and correction and normalize(correction) == normalize(p.destination or ""):
             yn = "yes"  # repeating the place = yes
@@ -249,8 +320,9 @@ class _Turn:
             u = await self.understand_text(text, "confirm")
             if u["intent"] in ("yes", "no"):
                 yn = u["intent"]
-            elif u["intent"] not in ("unknown", "greeting"):
+            elif u["intent"] not in ("unknown", "greeting") and p.intent != "incoming_call":
                 return self.decide(u)  # the rider asked for something else instead
+            # (while the phone rings, anything else is never a new request: the call is asked about again)
             else:
                 misses = self.ctx.misses + 1
                 if misses >= MAX_MISSES:
@@ -258,8 +330,19 @@ class _Turn:
                 return self.out(self.ctx.last_reply or render("askWhat", self.lang), pending=p, misses=misses,
                                 card=self._card_for(p))
         self.intent = {"intent": yn}
+        conf = self.req.stt_confidence
+        if yn == "yes" and conf is not None and 0 < conf < self.min_confidence:
+            # Safety: noise can sound like "हाँ". Never call / send / book on an unsure hearing: ask the same question.
+            self.intent = {"intent": "yes", "low_confidence": True}
+            misses = self.ctx.misses + 1
+            if misses >= MAX_MISSES:
+                return self.say("gaveUp", end=True, screen="gave_up", misses=misses)
+            return self.out(self.ctx.last_reply or render("askWhat", self.lang), pending=p, misses=misses,
+                            card=self._card_for(p))
         if yn == "yes":
             return self.execute(p)
+        if p.intent == "incoming_call":
+            return self.answer_incoming(p.contact) if yn == "yes" else self.decline_incoming(p.contact)
         if p.intent in ("call", "message") and yn == "no":
             # "नहीं, आदित्य को call करो": a correction in the same breath -> do that instead of just cancelling
             rest = rules.strip_yes_no(text)
@@ -284,14 +367,18 @@ class _Turn:
             return self.message_now(p.contact, p.message)
         if p.intent == "ride":
             return self.ride_now(p.app or "uber", p.destination, p.origin)
+        if p.intent == "incoming_call":
+            return self.answer_incoming(p.contact)
+        if p.intent == "emergency_contact" and p.contact:
+            return self.emergency_save(p.contact)
         return self.miss()
 
     def _card_for(self, p: Pending) -> Card | None:
         if p.intent in _ROUTE_INTENTS and p.destination:
             place, said, _ = self.resolve(p.destination)
             return self._route_card(said, p.mode or "two_wheeler", self.ctx.last_reply or "")
-        if p.intent == "call" and p.contact:
-            return Card(icon="call", title=p.contact.name, subtitle=pretty_phone(p.contact.phone),
+        if p.intent in ("call", "incoming_call", "emergency_contact") and p.contact:
+            return Card(icon="call", title=p.contact.name or pretty_phone(p.contact.phone), subtitle=pretty_phone(p.contact.phone),
                         question=self.ctx.last_reply or "", hint=YES_NO_HINT)
         if p.intent == "message" and p.contact:
             return Card(icon="telegram", title=p.contact.name, subtitle=f"“{p.message}”", question=self.ctx.last_reply or "",
@@ -428,7 +515,7 @@ class _Turn:
 
     def _contact_step(self, intent: str, name: str | None, message: str | None = None) -> TurnResponse | Contact:
         """Who? -> 0 found / several (which one?) / exactly one (returned)."""
-        ask_key = "askWhoCall" if intent == "call" else "askWhoMsg"
+        ask_key = {"call": "askWhoCall", "emergency_contact": "askWhoEmergency"}.get(intent, "askWhoMsg")
         if not name:
             return self.ask(ask_key, Pending(ask="who", intent=intent, message=message))  # type: ignore[arg-type]
         self.highlight = name
@@ -455,6 +542,15 @@ class _Turn:
 
     def _confirm_contact(self, intent: str, c: Contact, message: str | None) -> TurnResponse:
         self.highlight = c.name
+        if intent == "emergency_contact":
+            saved = list(self.prof.emergency_contacts)
+            if any(digits(e.phone) == digits(c.phone) for e in saved):
+                return self.say("emergencyAlready", {"name": c.name}, end=True)
+            if len(saved) >= MAX_EMERGENCY_CONTACTS:
+                return self.say("emergencyFull", end=True)
+            q = render("confirmEmergency", self.lang, {"name": c.name})
+            return self.out(q, pending=Pending(ask="confirm", intent="emergency_contact", contact=c),
+                            card=Card(icon="call", title=c.name, subtitle=pretty_phone(c.phone), question=q, hint=YES_NO_HINT))
         if intent == "call":
             q = render("confirmCall", self.lang, {"name": c.name})
             return self.out(q, pending=Pending(ask="confirm", intent="call", contact=c),
@@ -469,12 +565,133 @@ class _Turn:
         step = self._contact_step("call", u.get("contact"))
         return step if isinstance(step, TurnResponse) else self._confirm_contact("call", step, None)
 
+    # =============== incoming call (Android): ask, then answer or decline with an SMS ===============
+    def incoming(self, caller: Contact | None) -> TurnResponse:
+        """The phone rings. Unknown numbers are named as such (a cue against scam calls). Nothing happens without
+        a clear हाँ / ना; if the rider says nothing, the phone just keeps ringing as usual."""
+        c = caller or Contact(name="", phone="")
+        self.intent = {"intent": "incoming_call", "contact": c.name or None}
+        self.lang = self.ctx.lang or self.req.lang
+        q = render("incomingCall", self.lang, {"name": c.name}) if c.name else render("incomingUnknown", self.lang)
+        if c.name:
+            self.highlight = c.name
+        return self.out(q, pending=Pending(ask="confirm", intent="incoming_call", contact=c),
+                        card=Card(icon="call", title=c.name or pretty_phone(c.phone) or "?", subtitle=pretty_phone(c.phone),
+                                  question=q, hint=YES_NO_HINT))
+
+    def answer_incoming(self, c: Contact | None) -> TurnResponse:
+        name = c.name if c else ""
+        act = Action(type="answer_call", label=name or "call", web_url="", android_uri="", phone=c.phone if c else None, auto=True)
+        return self.say("answeringCall", action=act, end=True)
+
+    def decline_incoming(self, c: Contact | None) -> TurnResponse:
+        phone = c.phone if c and c.phone else None
+        sms = render("callbackSms", self.lang) if phone else None
+        act = Action(type="reject_call", label=(c.name if c else "") or "call", web_url="", android_uri="",
+                     phone=phone, message=sms, auto=True)
+        return self.say("callDeclined" if phone else "callDeclinedNoSms", action=act, end=True)
+
+    # =============== "who called me?" ===============
+    def last_call(self, info) -> TurnResponse:
+        self.lang = self.ctx.lang or self.req.lang
+        if info is None:
+            return self.say("noRecentCalls", end=True)
+        name = info.name or UNKNOWN_CALLER.get(self.lang, UNKNOWN_CALLER["en"])
+        key = "lastMissedCall" if info.kind == "missed" else "lastIncomingCall"
+        q = render(key, self.lang, {"name": name, "ago": ago(info.minutes_ago, self.lang)})
+        self.intent = {"intent": "last_call", "contact": info.name or None}
+        if not info.phone:  # a private number: nothing to call back, so no question
+            return self.out(q[: max(q.rfind("।"), q.rfind("."), 0) + 1] or q, end=True)
+        c = Contact(name=info.name or pretty_phone(info.phone), phone=info.phone)
+        if info.name:
+            self.highlight = info.name
+        return self.out(q, pending=Pending(ask="confirm", intent="call", contact=c),
+                        card=Card(icon="call", title=c.name, subtitle=pretty_phone(c.phone), question=q, hint=YES_NO_HINT))
+
     def call_now(self, c: Contact) -> TurnResponse:
         """After हाँ. Android: the app places the call itself. Website: the dialer opens with the number."""
         self.highlight = c.name
         if self.req.platform == "android":
             return self.say("callingNow", {"name": c.name}, action=actions.call(c.phone, c.name, auto=True), end=True)
         return self.say("callOpening", action=actions.call(c.phone, c.name), end=True)
+
+    # =============== safety: SOS, crash check, emergency contacts ===============
+    def emergency_contact(self, name: str | None) -> TurnResponse:
+        """'Mummy ko emergency contact banao' -> who? / which one? / yes-no card -> saved on the phone."""
+        step = self._contact_step("emergency_contact", name)
+        return step if isinstance(step, TurnResponse) else self._confirm_contact("emergency_contact", step, None)
+
+    def emergency_save(self, c: Contact) -> TurnResponse:
+        self.highlight = c.name
+        saved = [e for e in self.prof.emergency_contacts if digits(e.phone) != digits(c.phone)] + [c]
+        update = {"emergency_contacts": [e.model_dump() for e in saved[:MAX_EMERGENCY_CONTACTS]]}
+        return self.say("emergencySaved", {"name": c.name}, end=True, profile_update=update)
+
+    def crash_check(self) -> TurnResponse:
+        """The phone felt a hard fall and started its own countdown. Silence = the phone sends the SOS by itself."""
+        self.intent = {"intent": "crash_check"}
+        q = render("crashCheck", self.lang)
+        return self.out(q, pending=Pending(ask="confirm", intent="crash_check"), countdown=actions.CRASH_SECONDS,
+                        card=Card(icon="call", title="गिरने का झटका लगा · Hard fall detected",
+                                  subtitle=f"{actions.CRASH_SECONDS} सेकंड में मदद बुलाऊँगा · Help in {actions.CRASH_SECONDS} s",
+                                  question=q, hint=CRASH_HINT, yes="ठीक हूँ", no="मदद"))
+
+    def sos(self, now: bool) -> TurnResponse:
+        """'emergency' / 'bachao'. First time: the phone waits a few seconds (ना stops it). now=True: no waiting."""
+        self.intent = {"intent": "sos"}
+        ec = list(self.prof.emergency_contacts)[:MAX_EMERGENCY_CONTACTS]
+        if self.req.platform != "android":  # a website can't text or call: one yes/no card, then the dialer opens
+            c = ec[0] if ec else Contact(name=actions.EMERGENCY_NUMBER, phone=actions.EMERGENCY_NUMBER)
+            q = render("sosWebCall", self.lang, {"name": c.name})
+            return self.out(q, pending=Pending(ask="confirm", intent="call", contact=c),
+                            card=Card(icon="call", title=c.name, subtitle=pretty_phone(c.phone), question=q, hint=YES_NO_HINT))
+        if not ec:
+            return self.say("sosNoContacts", action=actions.sos([]), end=True)
+        if now:
+            return self.sos_sent(act=True)
+        names = AND[self.lang].join(c.name for c in ec)
+        q = render("sosArmed", self.lang, {"names": names})
+        return self.out(q, pending=Pending(ask="confirm", intent="sos"), action=actions.sos(ec, actions.SOS_SECONDS),
+                        countdown=actions.SOS_SECONDS,
+                        card=Card(icon="call", title="Emergency SOS", subtitle=names, question=q, hint=SOS_HINT))
+
+    def sos_sent(self, act: bool) -> TurnResponse:
+        """act=True: tell the phone to send it now. act=False: the phone already did (its countdown ran out)."""
+        self.intent = {"intent": "sos"}
+        ec = list(self.prof.emergency_contacts)[:MAX_EMERGENCY_CONTACTS]
+        if not ec:
+            return self.say("sosNoContacts", action=actions.sos([]) if act else None, end=True)
+        if len(ec) > 1 and self.req.platform == "android":  # the phone calls the next one when nobody picks up
+            return self.say("sosSentNext", {"name": ec[0].name, "next": ec[1].name},
+                            action=actions.sos(ec) if act else None, end=True)
+        return self.say("sosSent", {"name": ec[0].name}, action=actions.sos(ec) if act else None, end=True)
+
+    async def on_safety_confirm(self, p: Pending, text: str) -> TurnResponse:
+        """Answers while a countdown runs. crash check: 'ठीक हूँ' stops it, 'नहीं' sends now.
+        spoken SOS: 'ना' stops it, 'हाँ' sends now. Anything unclear: ask again, the phone keeps counting."""
+        if p.intent == "crash_check":
+            ans = rules.parse_okay(text)
+        else:
+            ans = {"yes": "help", "no": "ok", None: None}[rules.parse_yes_no(text)]
+        if ans is None:
+            u = await self.understand_text(text, "confirm")
+            if u["intent"] in ("yes", "no"):
+                ans = ("ok" if u["intent"] == "yes" else "help") if p.intent == "crash_check" else \
+                    ("help" if u["intent"] == "yes" else "ok")
+            elif u["intent"] not in ("unknown", "greeting"):
+                return self.decide(self.merge(u, text))  # the rider is fine and asked for something else
+        if ans == "help":
+            return self.sos(now=True)
+        if ans == "ok":
+            self.intent = {"intent": "sos_cancel" if p.intent == "sos" else "crash_ok"}
+            return self.say("sosCancelled" if p.intent == "sos" else "crashOk", end=True)
+        self.intent = {"intent": p.intent}
+        if p.intent == "crash_check":
+            return self.crash_check()
+        return self.out(self.ctx.last_reply or render("crashCheck", self.lang), pending=p,
+                        card=Card(icon="call", title="Emergency SOS",
+                                  subtitle=AND[self.lang].join(c.name for c in self.prof.emergency_contacts[:MAX_EMERGENCY_CONTACTS]),
+                                  question=self.ctx.last_reply or "", hint=SOS_HINT))
 
     # =============== v3: book a ride (the rider taps Confirm in the cab app) ===============
     def ride(self, r: dict) -> TurnResponse:
@@ -521,6 +738,11 @@ class _Turn:
 def last_name(c: Contact) -> str:
     parts = c.name.split()
     return parts[-1] if len(parts) > 1 else c.name
+
+
+def digits(phone: str) -> str:
+    """Last 10 digits: '+91 98765 43210' and '09876543210' are the same person."""
+    return "".join(ch for ch in phone if ch.isdigit())[-10:]
 
 
 def pretty_phone(phone: str) -> str:

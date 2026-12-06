@@ -164,3 +164,113 @@ RIDE = ["cab", "cabs", "taxi", "कैब", "टैक्सी", "ride book", "
         "ऑटो बुलाओ", "कैब बुक", "कैब बुलाओ", "गाड़ी बुक", "गाड़ी बुलाओ", "gaadi book", "gadi book", "ride",
         "uber", "उबर", "ola", "ओला", "rapido", "रैपिडो", "रेपिडो", "book karo", "बुक करो", "book kar do", "बुक कर दो"]
 RIDE_APPS = {"uber": ["uber", "उबर"], "ola": ["ola", "ओला"], "rapido": ["rapido", "रैपिडो", "रेपिडो"]}
+
+# ---------- safety: SOS, crash check, emergency contacts ----------
+# Said in a panic, so short and many spellings. "help"/"accident" alone are NOT here: "mujhe help chahiye" and
+# "aage accident hai kya" are ordinary sentences. A wrong match is still safe: the rider can say "ना" to stop it.
+SOS = ["emergency", "sos", "s o s", "bachao", "bachao mujhe", "mujhe bachao", "help me", "help karo", "madad",
+       "madad karo", "meri madad", "accident ho gaya", "accident hua", "mera accident", "gir gaya", "gir gayi",
+       "ambulance", "इमरजेंसी", "एमरजेंसी", "आपातकाल", "बचाओ", "मदद", "मदद करो", "हेल्प मी", "हेल्प करो",
+       "एक्सीडेंट हो गया", "एक्सीडेंट हुआ", "गिर गया", "गिर गई", "एम्बुलेंस", "एंबुलेंस"]
+# "Mummy ko emergency contact banao": names the people SOS calls. Checked BEFORE SOS (it contains "emergency").
+EMERGENCY_CONTACT = ["emergency contact", "emergency contacts", "emergency number", "emergency wala contact",
+                     "sos contact", "sos number", "इमरजेंसी कॉन्टैक्ट", "इमरजेंसी कांटेक्ट", "इमरजेंसी कॉन्टेक्ट",
+                     "इमरजेंसी नंबर", "एमरजेंसी कॉन्टैक्ट", "एमरजेंसी कांटेक्ट", "एमरजेंसी नंबर"]
+EMERGENCY_CONTACT_GLUE = ["banao", "bana", "bana do", "add", "save", "set", "rakho", "rakh", "make", "as", "mera",
+                          "meri", "mere", "number", "contact", "contacts", "emergency", "sos", "karo", "kar",
+                          "बनाओ", "बना", "बना दो", "जोड़ो", "जोड़", "सेव", "रखो", "रख", "मेरा", "मेरी", "मेरे", "नंबर",
+                          "कॉन्टैक्ट", "कांटेक्ट", "कॉन्टेक्ट", "इमरजेंसी", "एमरजेंसी", "ऐड", "एड"]
+
+
+# ================= Marathi (मराठी) =================
+# Spoken Marathi, in Devanagari and in Roman letters (speech engines and riders write both). Marathi joins the
+# ending to the word ("राहुलला", "शिवाजीनगरला"); the full forms riders use most are listed here, and rules.py /
+# names.py also strip the common endings (ला, कडे, पर्यंत, पासून...) where a name or place is expected.
+MR_WORDS: dict[str, list[str]] = {
+    "END": ["बंद कर", "बंद करा", "संपव", "band kar"],
+    "DRIVE": ["ड्राइव्ह", "ड्रायव्ह", "ड्राइव्ह मोड"],
+    "CANCEL": ["रद्द कर", "रद्द करा", "राहू दे", "राहूदे", "राहू द्या", "जाऊ दे", "जाऊदे", "थांब", "थांबा",
+               "rahu de", "jau de", "radd kar", "thamb", "thamba"],
+    "REPEAT": ["पुन्हा सांग", "पुन्हा सांगा", "परत सांग", "परत सांगा", "पुन्हा बोल", "परत बोल", "काय म्हणालास",
+               "काय म्हणालात", "काय म्हणाला", "काय बोललास", "punha sang", "parat sang", "kay mhanalas"],
+    "NAV": ["जायचं", "जायचंय", "जायचे", "जायचय", "जायचा", "जायचं आहे", "जायचे आहे", "जायचा आहे", "घेऊन चल",
+            "घेऊन चला", "घेउन चल", "चल", "चला", "जाऊया", "जाऊ या", "जा", "रस्ता दाखव", "रस्ता दाखवा", "पोहोचव",
+            "पोचव", "पोहोचायचं", "पोहोचायचे",
+            # "मला स्टेशनला सोडा" = drop me at the station (NOT cancel)
+            "सोड", "सोडा", "सोडून ये", "सोडून या", "sod", "soda", "jaycha", "jaaycha", "jaychay", "jaycha ahe",
+            "jaycha aahe", "gheun chal", "ghevun chal", "chal", "chala", "jauya", "rasta dakhav"],
+    "CALL": ["फोन लाव", "फोन लावा", "कॉल कर", "कॉल करा", "कॉल लाव", "phone lav", "phone lava", "call kar"],
+    "OPEN": ["उघड", "उघडा", "चालू कर", "चालू करा", "सुरू कर", "सुरू करा", "ughad", "ughda", "chalu kar"],
+    "CUSTOMER": ["कस्टमरला", "कस्टमरकडे", "कस्टमरचा", "ग्राहकाला", "ग्राहकाकडे", "customerla", "customer la",
+                 "customerkade"],
+    "HOME": ["घरी", "घराकडे", "माझ्या घरी", "आपल्या घरी", "ghari", "gharakade"],
+    "FILLERS": ["मला", "आम्हाला", "आपल्याला", "आहे", "आहेत", "ला", "ना", "रे", "गा", "बघ", "बघा", "जरा", "लवकर",
+                "कडे", "पर्यंत", "पाशी", "वर", "मध्ये", "मधे", "चा", "ची", "चे", "च्या", "चं", "तिकडे", "प्लीज", "आता",
+                "दाखव", "दाखवा", "भाऊ", "दादा", "ताई", "माझा", "माझी", "माझे", "समोर", "मागे", "शेजारी",
+                "mala", "amhala", "aahe", "ahe", "la", "kade", "paryant", "jara", "lavkar", "bagh", "dakhav", "dada",
+                "bhau", "tai", "aata"],
+    "YES": ["हो", "होय", "हो ना", "हो हो", "चालेल", "ठीक आहे", "बरोबर", "हो कर", "हो करा", "नक्की", "ho", "hoy",
+            "chalel", "barobar", "thik aahe", "theek aahe", "nakki"],
+    "NO_STRONG": ["नाही", "नाय", "नको", "नको रे", "चूक", "चुकीचं", "nahi", "naahi", "nay", "nako", "chuk"],
+    "MAPS": ["मॅप", "मॅप्स", "गूगल मॅप", "गूगल मॅप्स", "नकाशा"],
+    "NEARBY": ["जवळ", "जवळपास", "जवळचा", "जवळची", "जवळचे", "जवळच्या", "आसपास", "javal", "javalcha", "javalpas"],
+    "SEARCH": ["शोध", "शोधा", "शोधून दे", "शोधून द्या", "shodh", "shodha"],
+    "SHOW": ["कुठे आहे", "कुठंय", "कुठे", "kuthe aahe", "kuthe ahe", "kuthay"],
+    "ETA": ["किती लांब", "किती दूर", "किती वेळ", "किती मिनिटं", "किती अंतर", "kiti lamb", "kiti vel", "kiti antar"],
+    "TRAFFIC": ["ट्रॅफिक", "ट्राफिक", "गर्दी"],
+    "CHANGE": ["रस्ता बदल", "ठिकाण बदल", "जागा बदल", "दुसरीकडे", "दुसऱ्या ठिकाणी", "rasta badal", "thikan badal"],
+    "CONNECTORS": ["आणि", "आणि मग", "मग", "नंतर", "त्यानंतर", "आधी", "aani", "mag", "nantar"],
+    "VIA": ["मार्गे", "मधून", "होऊन", "marge"],
+    "MESSAGE": ["सांग", "सांगा", "कळव", "कळवा", "मेसेज पाठव", "मेसेज पाठवा", "मेसेज कर", "sang", "sanga", "kalav",
+                "message pathav", "message kar"],
+    "CURRENT_LOCATION": ["इथून", "इथूनच", "इकडून", "माझ्या लोकेशनपासून", "ithun", "ikdun"],
+    "GREETING": ["नमस्कार", "राम राम", "हॅलो"],
+    "ON_THE_WAY": ["रस्त्यात", "वाटेत", "रस्त्यावर", "vatet"],
+    "AVOID_TOLLS": ["टोल नको", "टोल टाळ", "टोल टाळा", "टोल शिवाय", "toll nako"],
+    "AVOID_HIGHWAYS": ["हायवे नको", "हायवे टाळ", "हायवे टाळा", "highway nako"],
+    "RIDE": ["कॅब", "टॅक्सी", "रिक्षा", "कॅब बुक कर", "कॅब बोलव", "रिक्षा बोलव", "गाडी बुक कर", "गाडी बोलव",
+             "cab bolav", "riksha"],
+}
+# "बाईकने", "कारने", "चालत": how the rider travels, in Marathi (one word, ending joined)
+MR_MODE_PHRASES: dict[str, list[str]] = {
+    "two_wheeler": ["बाईकने", "बाइकने", "बाईक ने", "बाईकवर", "स्कूटीने", "गाडीवर", "bikene", "bike ne"],
+    "driving": ["कारने", "कार ने", "गाडीने", "रिक्षाने", "carne", "car ne"],
+    "walking": ["चालत", "पायी", "chalat"],
+    "transit": ["बसने", "मेट्रोने", "ट्रेनने", "बस ने", "busne"],
+}
+for _name, _words in MR_WORDS.items():
+    globals()[_name].extend(_words)
+MODE_PHRASES += [w for ws in MR_MODE_PHRASES.values() for w in ws]
+RIDE_APPS["ola"] += ["ओला"]
+HOME[:] = list(dict.fromkeys(HOME))
+
+# Marathi emergency words ("मला वाचवा", "अपघात झाला") and "Aai la emergency contact banav"
+SOS += ["वाचवा", "मला वाचवा", "मदत", "मदत करा", "मला मदत करा", "अपघात झाला", "अपघात", "पडलो", "पडले", "vachva", "madat",
+        "madat kara", "apghat zala", "इमर्जन्सी", "इमर्जन्सी आहे"]
+EMERGENCY_CONTACT += ["इमर्जन्सी कॉन्टॅक्ट", "इमर्जन्सी नंबर", "इमरजन्सी कॉन्टॅक्ट"]
+EMERGENCY_CONTACT_GLUE += ["बनव", "बनवा", "ठेव", "ठेवा", "कर", "करा", "माझा", "माझी", "कॉन्टॅक्ट", "इमर्जन्सी", "banav", "thev"]
+
+# ---------- incoming call: what people actually say when the phone rings ----------
+# "hello" picks up a call in India ("हॅलो", "हेलो"); "उठाओ / उचल" = pick it up; "काटो / कट कर / बाद में" = not now.
+ANSWER_CALL = ["hello", "helo", "hallo", "हैलो", "हेलो", "हॅलो", "हलो", "uthao", "utha lo", "utha", "उठाओ", "उठा लो", "उठा",
+               "उठाइए", "pick up", "pick", "answer", "receive", "उचल", "उचला", "उचलून घे", "uchal", "उचलू", "बात करो", "baat karo",
+               # Marathi "हो" = yes; "बोलतो" = I'll talk; "उचल ना"
+               "हो", "ho", "बोलतो", "बोलते", "उचल ना", "receive कर", "रिसीव"]
+DECLINE_CALL = ["kaato", "kato", "kaat do", "cut", "cut karo", "cut kar", "काटो", "काट दो", "कट करो", "कट कर", "कट", "reject",
+                "decline", "baad mein", "bad me", "बाद में", "नंतर", "nantar", "busy", "बिज़ी", "बिजी", "नको उचलू",
+                # cut it / hang it up / don't pick up (Hindi "रख दो", Marathi "ठेव", "उचलू नको", "कट करा")
+                "काट", "काट कर", "काट दे", "कट करा", "कट कर दो", "कॉल कट", "काटून टाक", "रख दो", "रखो", "मत उठाओ", "नहीं उठाना",
+                "ठेव", "ठेवून दे", "फोन ठेव", "उचलू नको", "नको", "nako", "uchlu nako", "नंतर बोलतो", "नंतर बोलते",
+                "बाद में बात", "ignore", "silent", "reject कर"]
+# "who called me?" / "last missed call": the phone reads its call log, DriveSafe says who (or "unknown number")
+LAST_CALL = ["kisne call kiya", "kisne phone kiya", "kiska call tha", "kiska call aaya", "kiska phone tha", "missed call",
+             "missed calls", "last call", "who called", "who called me", "recent call", "recent calls",
+             "किसने कॉल किया", "किसने फोन किया", "किसका कॉल था", "किसका कॉल आया", "किसका फोन था", "मिस्ड कॉल", "मिस कॉल",
+             "आखिरी कॉल", "लास्ट कॉल", "कोणाचा कॉल आला", "कोणाचा कॉल होता", "कोणी कॉल केला", "कोणाचा फोन आला",
+             "शेवटचा कॉल", "konacha call", "kona cha call", "कोणाचा कॉल", "कोणी फोन केला", "कोणाचा मिस्ड कॉल",
+             "शेवटचा फोन", "आखिरी फोन", "किसका मिस्ड कॉल", "last missed call"]
+# "who" words and "call" words: "<who> ... <call>" in any order is also "who called me?"
+LAST_CALL_WHO = ["किसने", "किसका", "किसकी", "किसके", "कोणाचा", "कोणाची", "कोणाचे", "कोणी", "who", "kisne", "kiska",
+                 "konacha", "koni", "शेवटचा", "शेवटची", "आखिरी", "last", "लास्ट"]
+CALL_WORDS = ["कॉल", "call", "फोन", "phone", "मिस्ड", "missed", "मिस्ड कॉल"]
+

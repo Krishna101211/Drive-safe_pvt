@@ -19,7 +19,7 @@ _VIA = L.norm_list(L.VIA)
 _PICKUP, _CHANGE, _SHOW, _TRAFFIC, _ETA = (L.norm_list(x) for x in (L.PICKUP, L.CHANGE, L.SHOW, L.TRAFFIC, L.ETA))
 _AVOID_TOLLS, _AVOID_HIGHWAYS = L.norm_list(L.AVOID_TOLLS), L.norm_list(L.AVOID_HIGHWAYS)
 _MESSAGE = L.norm_list(L.MESSAGE)
-_TO_WORDS = {"ko", "को", "to"}
+_TO_WORDS = {"ko", "को", "to", "ला", "la"}
 _CURRENT, _GREETING = L.norm_list(L.CURRENT_LOCATION), set(L.norm_list(L.GREETING))
 _CONNECTORS = [tuple(c.split(" ")) for c in L.norm_list(L.CONNECTORS)]  # longest first
 _VIA_AFTER = {"via", "through"}  # "Hinjewadi via Baner": stop comes AFTER
@@ -29,10 +29,14 @@ _MODES = {mode: L.norm_list([f"{pre} {w}" for w in words for pre in ("by", "on",
                             + [f"{w} {post}" for w in words for post in ("se", "से", "par", "pe", "पर")]
                             + (["paidal", "पैदल", "walking", "on foot"] if mode == "walking" else []))
           for mode, words in L.MODE_WORDS.items()}
+for _mode, _words in L.MR_MODE_PHRASES.items():
+    _MODES[_mode] = sorted(set(_MODES[_mode]) | set(L.norm_list(_words)), key=len, reverse=True)
 _APPS = {app: L.norm_list(words) for app, words in L.APP_NAMES.items()}
 _YES, _NO_STRONG, _NO_WEAK = (set(L.norm_list(x)) for x in (L.YES, L.NO_STRONG, L.NO_WEAK))
 _WAKE = L.norm_list(L.WAKE)
 _HALLUCINATIONS = {normalize(h) for h in L.HALLUCINATIONS}
+_SOS, _EMERGENCY_CONTACT = L.norm_list(L.SOS), L.norm_list(L.EMERGENCY_CONTACT)
+_EMERGENCY_GLUE = {w for phrase in L.EMERGENCY_CONTACT_GLUE for w in normalize(phrase).split()}
 
 # Everything that is NOT part of a place name. yes/no too: "haan, Shivajinagar chalo" -> "Shivajinagar".
 _YES_NO_DROP = [w for w in L.YES + L.NO_STRONG + L.NO_WEAK if w not in {"right", "correct", "sure"}]
@@ -63,15 +67,41 @@ def strip_wake(text: str) -> tuple[bool, str]:
     return False, n
 
 
+# Marathi joins these endings to the place: "शिवाजीनगरपर्यंत", "स्टेशनकडे", "बाणेरला". Longest first.
+_MR_SAFE_ENDINGS = ("पर्यंत", "पासून", "मध्ये", "कडे")  # never the end of an Indian place name
+_MR_ENDING_LA = ("ला",)                                # only stripped in Marathi sentences: "कमला" is a name
+
+
+def strip_mr_ending(word: str, marathi: bool) -> str:
+    """'शिवाजीनगरला' -> 'शिवाजीनगर' (Marathi sentence), 'स्टेशनकडे' -> 'स्टेशन'. Short words are left alone."""
+    if not word or not _DEVANAGARI_RE(word):
+        if marathi and len(word) > 5 and word.lower().endswith("la") and word.isascii():
+            return word[:-2]  # Roman Marathi: "Hinjewadila" -> "Hinjewadi"
+        return word
+    for end in _MR_SAFE_ENDINGS + (_MR_ENDING_LA if marathi else ()):
+        if word.endswith(end) and len(word) - len(end) >= 3:
+            return word[: -len(end)]
+    return word
+
+
+def _DEVANAGARI_RE(w: str) -> bool:
+    return any("\u0900" <= ch <= "\u097f" for ch in w)
+
+
 def extract_place(text: str) -> str:
     """Leftover words after removing command words, fillers, travel mode and 'from here'. Original case kept.
 
-    'mujhe bike se FC Road jana hai' -> 'FC Road'; 'शिवाजीनगर तक नेविगेट करो' -> 'शिवाजीनगर'
+    'mujhe bike se FC Road jana hai' -> 'FC Road'; 'शिवाजीनगर तक नेविगेट करो' -> 'शिवाजीनगर';
+    'मला शिवाजीनगरला जायचं आहे' -> 'शिवाजीनगर'
     """
     orig = clean(text).split(" ") if clean(text) else []
     low = [t.lower() for t in orig]
     drop = _multi_mask(low)
     words = [o for o, lw, d in zip(orig, low, drop) if not d and lw not in _DROP_WORDS]
+    if words:
+        marathi = detect_lang(text) == "mr"
+        words[-1] = strip_mr_ending(words[-1], marathi)
+        words = [w for w in words if normalize(w) not in _DROP_WORDS]
     return " ".join(words).strip()
 
 
@@ -102,9 +132,18 @@ def split_origin(text: str) -> tuple[str | None, str]:
         j = next((k for k in range(i + 1, len(words)) if words[k] == "to"), None)
         if j is not None and extract_place(joined(kept[i + 1:j])):
             return extract_place(joined(kept[i + 1:j])), joined(kept[:i] + kept[j + 1:])
-    for k, w in enumerate(words):
-        if w in ("se", "से") and k > 0:
-            left, right = extract_place(joined(kept[:k])), joined(kept[k + 1:])
+    mask = _multi_mask(low)
+    for i, w in enumerate(low):
+        if mask[i] or i == 0 and w in ("se", "से", "पासून", "pasun", "pasoon"):
+            continue
+        # the right side keeps every original word ("हिंजवडीला जायचं आहे"): its verbs tell the language
+        if w in ("se", "से", "पासून", "pasun", "pasoon"):
+            left, right = extract_place(" ".join(orig[:i])), " ".join(orig[i + 1:])
+            if left and extract_place(right):
+                return left, right
+        if w.endswith("पासून") and len(w) > len("पासून") + 2:  # joined: "शिवाजीनगरपासून"
+            left = extract_place(" ".join(orig[:i] + [orig[i][: -len("पासून")]]))
+            right = " ".join(orig[i + 1:])
             if left and extract_place(right):
                 return left, right
     return None, text
@@ -157,16 +196,24 @@ def contact_and_message(text: str) -> tuple[str | None, str | None]:
     else:
         k = next((i for i, w in enumerate(low) if w in _TO_WORDS), None)
         contact = extract_place(" ".join(orig[:k])) if k else None
+        if not contact:  # Marathi joins "ला" to the person: "राहुलला फोन लाव" -> "राहुलला" (names.py drops the ending)
+            k = next((i for i, w in enumerate(low) if _DEVANAGARI_RE(w) and w.endswith("ला") and len(w) > 3
+                      and w not in _DROP_WORDS), None)
+            if k is not None:
+                contact = orig[k]
     # the message: words after the message verb (or after "ki"/"कि"), without the person and verbs
     verb_at = next((i for i, w in enumerate(low) if w in {"bolo", "बोलो", "bata", "बता", "keh", "kah", "कह", "likho",
-                                                          "लिखो", "bhejo", "भेजो", "tell", "inform"}), None)
-    ki_at = next((i for i, w in enumerate(low) if w in {"ki", "कि", "that"}), None)
+                                                          "लिखो", "bhejo", "भेजो", "tell", "inform",
+                                                          "सांग", "सांगा", "कळव", "कळवा", "पाठव", "पाठवा", "लिही",
+                                                          "sang", "sanga", "kalav", "pathav"}), None)
+    ki_at = next((i for i, w in enumerate(low) if w in {"ki", "कि", "की", "that"}), None)
     start = (ki_at + 1) if ki_at is not None else ((verb_at + 1) if verb_at is not None else None)
     msg_words = orig[start:] if start is not None else []
     if not msg_words and verb_at is not None:  # "Ramesh ko 5 minute mein aa raha hoon bolo"
         k = next((i for i, w in enumerate(low) if w in _TO_WORDS), -1)
         msg_words = orig[k + 1:verb_at]
-    drop = {"do", "दो", "ko", "को", "message", "msg", "telegram", "मैसेज", "टेलीग्राम", "bhejo", "भेजो", "karo", "करो"}
+    drop = {"do", "दो", "ko", "को", "message", "msg", "telegram", "मैसेज", "टेलीग्राम", "bhejo", "भेजो", "karo", "करो",
+            "ला", "पाठव", "पाठवा", "कर", "करा", "मेसेज"}
     msg = " ".join(w for w in msg_words if w.lower() not in drop).strip()
     return contact or None, msg or None
 
@@ -383,16 +430,33 @@ _HINGLISH = {"ko", "ka", "ki", "ke", "hai", "hain", "jana", "jaana", "chalo", "k
              "kahan", "kitna", "door", "raasta", "rasta", "phir", "pehle", "jaldi", "hoon", "raha", "rahi", "gaya", "do"}
 
 
+# Words only Marathi uses (Hindi says है / मुझे / नहीं / को / करो / क्या ...)
+_MR_ONLY = {"आहे", "आहेत", "नाही", "मला", "जायचं", "जायचंय", "जायचे", "जायचय", "जायचा", "सांग", "सांगा", "लाव",
+            "लावा", "पाठव", "पाठवा", "कुठे", "कुठंय", "होय", "हो", "नको", "आणि", "मग", "इथे", "तिथे", "घेऊन", "उघड",
+            "उघडा", "दाखव", "दाखवा", "कळव", "किती", "लांब", "आम्हाला", "तुम्ही", "माझ्या", "माझा", "माझी", "चालेल",
+            "बरोबर", "थांब", "थांबा", "पुन्हा", "परत", "जवळ", "शोध", "काय", "करू", "करा", "घरी", "इथून", "सोड", "सोडा",
+            "जाऊया", "चला", "नंतर", "पर्यंत", "पासून", "मध्ये", "कडे", "आता", "बघ", "राहू", "म्हणालास", "रस्ता",
+            "aahe", "ahe", "mala", "jaycha", "jaaycha", "jaychay", "sang", "kuthe", "nako", "chalel", "hoy", "kay",
+            "kiti", "ghari", "lav", "pathav", "kalav", "aani", "barobar", "jauya", "dakhav", "ughad"}
+_HI_ONLY = {"है", "हैं", "नहीं", "मुझे", "को", "करो", "जाना", "चलो", "क्या", "कहाँ", "कहां", "बोलो", "दो", "हाँ", "हां",
+            "चलिए", "दीजिए", "कीजिए", "में", "से", "का", "की", "के", "भेजो", "लगाओ", "खोलो", "बताओ", "दिखाओ", "रहा",
+            "गया", "रास्ता", "हूँ", "हूं", "मत", "पर", "तक", "वाला"}
+
+
 def detect_lang(text: str) -> str | None:
-    """'en' / 'hi' from the words themselves, or None when unsure (short answers like 'ok', 'हाँ' -> None).
-    Used when the speech engine did not tell us the language (browser engine, typed text)."""
+    """'en' / 'hi' / 'mr' from the words themselves, or None when unsure (short answers like 'ok', 'हाँ' -> None).
+    Used when the speech engine did not tell us the language, and to tell Marathi from Hindi (same script)."""
     words = normalize(text).split()
     if not words:
         return None
+    mr = sum(w in _MR_ONLY for w in words) + sum(1 for w in words if w.endswith(("ायचं", "ायचंय", "णार", "तोय", "तेय")))
     if any("\u0900" <= ch <= "\u097f" for ch in text):
-        return "hi"
+        hi = sum(w in _HI_ONLY for w in words)
+        return "mr" if mr > hi else "hi"
     en = sum(w in _EN for w in words)
     hi = sum(w in _HINGLISH for w in words)
+    if mr >= 1 and mr >= hi:
+        return "mr"
     if hi >= 1 and hi >= en:
         return "hi"
     if en >= 2 and en > hi:
@@ -423,3 +487,74 @@ def ride_request(text: str) -> dict | None:
     rest = " ".join(w for w in clean(text).split() if w.lower() not in _RIDE_WORDS | _RIDE_GLUE)
     dest = extract_place(rest) if rest else ""
     return {"app": app, "destination": dest or None}
+
+
+# ---------------- safety: SOS and emergency contacts (never wait for the AI model) ----------------
+def emergency_contact_request(text: str) -> dict | None:
+    """'Mummy ko emergency contact banao' -> {'contact': 'Mummy'}; 'emergency contact add karo' -> {'contact': None}.
+    None when the sentence is not about emergency contacts."""
+    if not _any(pad(normalize(text)), _EMERGENCY_CONTACT):
+        return None
+    rest = " ".join(w for w in clean(text).split() if normalize(w) not in _EMERGENCY_GLUE)
+    name = extract_place(rest) if rest else ""
+    return {"contact": name or None}
+
+
+def is_sos(text: str) -> bool:
+    """'emergency', 'bachao', 'मदद करो', 'accident ho gaya': the rider needs help now."""
+    p = pad(normalize(text))
+    return _any(p, _SOS) and not _any(p, _EMERGENCY_CONTACT)
+
+
+_NOT_OKAY = L.norm_list(["theek nahi", "thik nahi", "theek nahin", "ठीक नहीं", "ठीक नही", "not ok", "not okay",
+                         "not fine", "not alright", "chot lagi", "chot lag gayi", "चोट लगी", "चोट लग गई", "dard",
+                         "दर्द", "hurt", "injured"])
+_OKAY = L.norm_list(["theek", "thik", "ठीक", "fine", "ok", "okay", "alright", "all good", "sahi", "सही", "bach gaya",
+                     "bach gayi", "बच गया", "बच गई", "kuch nahi hua", "kuchh nahi hua", "कुछ नहीं हुआ", "safe"])
+
+
+def parse_okay(text: str) -> str | None:
+    """Answer to 'आप ठीक हैं?': 'ok' | 'help' | None. 'नहीं, ठीक हूँ' and 'kuch nahi hua' mean OK even though they
+    contain a no-word; 'ठीक नहीं हूँ' means help."""
+    p = pad(normalize(text))
+    if _any(p, _NOT_OKAY):
+        return "help"
+    if _any(p, _OKAY):
+        return "ok"
+    yn = parse_yes_no(text)
+    return {"yes": "ok", "no": "help", None: None}[yn]
+
+
+# ---------------- incoming call answers and "who called me?" ----------------
+_ANSWER_CALL, _DECLINE_CALL, _LAST_CALL = (L.norm_list(x) for x in (L.ANSWER_CALL, L.DECLINE_CALL, L.LAST_CALL))
+_LAST_WHO, _CALL_WORDS = L.norm_list(L.LAST_CALL_WHO), L.norm_list(L.CALL_WORDS)
+# speech-to-text writes these in English letters inside Hindi / Marathi ("शेवटचा call कोणाचा होता"): match both
+_LOANWORDS = {"call": "कॉल", "calls": "कॉल", "phone": "फोन", "cut": "कट", "missed": "मिस्ड", "miss": "मिस्ड",
+              "last": "लास्ट", "kar": "कर", "karo": "करो", "kara": "करा", "hello": "हॅलो"}
+
+
+def _forms(text: str) -> list[str]:
+    """The sentence as heard, and with English loanwords in Devanagari (each padded for whole-word matching)."""
+    n = normalize(text)
+    mixed = " ".join(_LOANWORDS.get(w, w) for w in n.split())
+    return [pad(n)] + ([pad(mixed)] if mixed != n else [])
+
+
+def incoming_answer(text: str) -> str | None:
+    """While the phone rings: 'हॅलो' / 'उठाओ' / 'pick up' = 'yes'; 'काटो' / 'बाद में' / 'cut' = 'no'; else None."""
+    forms = _forms(text)
+    if any(_any(p, _DECLINE_CALL) for p in forms):
+        return "no"
+    if any(_any(p, _ANSWER_CALL) for p in forms):
+        return "yes"
+    return None
+
+
+def last_call_request(text: str) -> bool:
+    """'किसने कॉल किया?', 'missed call kiska tha', 'कोणाचा कॉल आला होता?'"""
+    forms = _forms(text)
+    if any(_any(p, _LAST_CALL) for p in forms):
+        return True
+    # "मला शेवटचा call कोणाचा होता?", "call kisne kiya tha": a who / last word together with a call word
+    return any(_any(p, _LAST_WHO) and _any(p, _CALL_WORDS) for p in forms)
+

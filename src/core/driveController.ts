@@ -1,6 +1,6 @@
 import { DriveMachine, type State } from './driveStateMachine';
 import { t } from './i18n';
-import type { Action, Lang, Profile, TurnContext, TurnRequest, TurnResponse, Ui } from './types';
+import type { Action, Lang, Noise, Pending, Profile, TurnContext, TurnRequest, TurnResponse, Ui, CallInfo } from './types';
 import { isYesNo, stripWake } from './wake';
 import { SpeechError, type SpeechProvider } from '../speech/SpeechProvider';
 
@@ -18,6 +18,8 @@ export type Deps = {
   cancelSpeech: () => void;
   /** Opens an app link (Maps, tel:, t.me) in a new tab; returns false if the browser blocked it. */
   openUrl: (url: string) => boolean | void;
+  /** Android app: "who called me?" reads the phone's call log (null = no recent call / no permission) */
+  readCalls?: () => Promise<CallInfo | null>;
   /** Android app: gets the whole action (android_uri, auto call / SMS). When set, it is used instead of openUrl. */
   openAction?: (action: Action) => boolean | void;
   prime?: () => void;
@@ -45,15 +47,21 @@ export type Snapshot = {
   engineUsed: string;
   understoodBy: string;
   awake: boolean;
+  /** how noisy the last sentence was: the screen shows a "speak up" hint */
+  noise: Noise;
+  /** what the open question is about (incoming_call / sos / crash_check get their own full screen) */
+  pending: Pending['intent'] | null;
 };
 
 const WAKE_WINDOW_MS = 8000;
 
-/** reply_lang from the server (en-IN / hi-IN) -> the voice to use. */
-function voiceLang(replyLang: string | undefined, fallback: Lang): Lang {
+/** reply_lang from the server (en-IN / hi-IN / mr-IN) -> the voice to use. The reply's own language wins: a
+ * Marathi reply in a Hindi-set app must be read by the Marathi voice, and the other way round. */
+export function voiceLang(replyLang: string | undefined, fallback: Lang): Lang {
   if (!replyLang) return fallback;
   if (replyLang.startsWith('en')) return 'en';
-  return fallback === 'en' ? 'hi' : fallback;
+  if (replyLang.startsWith('mr')) return 'mr';
+  return fallback === 'hinglish' ? 'hinglish' : 'hi';
 }
 const MAX_FAILS = 4;
 
@@ -71,6 +79,11 @@ export class DriveController {
   private context: TurnContext | null = null;
   private busy: Promise<void> | null = null;
   private awakeUntil = 0;
+  /** a phone call is on: DriveSafe never listens (the call owns the mic and the headset) */
+  private onCall: { done: Promise<void>; end: () => void } | null = null;
+  /** bumped on every phone-call event: a server answer that was on its way is then dropped (never spoken into a
+   * call, never answering the wrong question) */
+  private callEpoch = 0;
   private pi = 0;
   private fails = 0;
   private listeners = new Set<() => void>();
@@ -79,7 +92,7 @@ export class DriveController {
   constructor(private cfg: () => DriveConfig, private providers: SpeechProvider[], private deps: Deps) {
     this.snap = {
       state: 'idle', active: false, heard: '', partial: '', reply: '', action: null, ui: null, blocked: false, notice: '',
-      providerName: providers[0]?.name ?? 'none', engineUsed: '', understoodBy: '', awake: false,
+      providerName: providers[0]?.name ?? 'none', engineUsed: '', understoodBy: '', awake: false, noise: 'quiet', pending: null,
     };
     this.machine.subscribe((state) => this.patch({ state }));
   }
@@ -108,7 +121,7 @@ export class DriveController {
     this.context = null;
     this.fails = 0;
     this.pi = 0;
-    this.patch({ active: true, heard: '', partial: '', reply: '', action: null, ui: null, blocked: false, notice: '',
+    this.patch({ active: true, heard: '', partial: '', reply: '', action: null, ui: null, pending: null, blocked: false, notice: '',
       understoodBy: '', providerName: this.providers[0]?.name ?? 'none' });
     this.deps.prime?.();
 
@@ -125,13 +138,72 @@ export class DriveController {
   /** Switch OFF: stops listening and speaking, releases the microphone, forgets the conversation. */
   stop(): void {
     this.active = false;
+    const c = this.onCall;
+    this.onCall = null;
+    c?.end();
     this.runId++;
     this.abort?.abort();
     this.deps.cancelSpeech();
     this.context = null;
     this.awakeUntil = 0;
     this.machine.forceIdle();
-    this.patch({ active: false, awake: false, partial: '' });
+    this.patch({ active: false, awake: false, partial: '', noise: 'quiet', pending: null });
+  }
+
+  /**
+   * The phone rings (Android, while ON): drop whatever DriveSafe was saying or hearing and ask
+   * "Rahul का कॉल है, उठाऊँ?". The rider's हाँ / ना goes through the backend like any yes/no question.
+   */
+  async incomingCall(caller: { name: string; phone: string }): Promise<void> {
+    if (!this.active || this.onCall) return;
+    const id = this.runId;
+    const job = (async () => {
+      this.callEpoch++; // whatever was on its way to the server is now stale
+      this.abort?.abort();
+      this.deps.cancelSpeech();
+      this.machine.to('processing');
+      // soft: if the server fails while the phone rings, DriveSafe stays ON (the rider can still answer by hand)
+      await this.ask(id, { event: 'incoming_call', caller: { name: caller.name, phone: caller.phone } }, true);
+    })();
+    this.busy = job;
+    try {
+      await job;
+    } finally {
+      if (this.busy === job) this.busy = null;
+    }
+  }
+
+  /** Phone call state from Android. offhook = a call is on: stop listening. idle = over: listen again. */
+  callState(state: 'ringing' | 'offhook' | 'idle'): void {
+    if (state !== 'ringing') this.callEpoch++;
+    if (state === 'offhook' && !this.onCall) {
+      let end!: () => void;
+      const done = new Promise<void>((r) => { end = r; });
+      this.onCall = { done, end };
+      this.abort?.abort();
+      this.deps.cancelSpeech();
+      this.forgetCallQuestion();
+      this.patch({ partial: '', notice: '' });
+    } else if (state === 'idle') {
+      this.forgetCallQuestion(); // a missed / ended call: a later "हाँ" must never answer a call that is gone
+      const c = this.onCall;
+      this.onCall = null;
+      c?.end();
+    }
+  }
+
+  private forgetCallQuestion(): void {
+    if (this.context?.pending?.intent === 'incoming_call') {
+      this.context = null;
+      this.patch({ ui: null, pending: null });
+    }
+  }
+
+  /** Headset / helmet button: switches ON, or cuts DriveSafe's voice short and listens right away. */
+  talkNow(): void {
+    if (!this.active) { void this.start(); return; }
+    this.deps.cancelSpeech();
+    this.manualWake();
   }
 
   /** The manual "Tap to talk" button: acts like saying the wake phrase. */
@@ -160,6 +232,31 @@ export class DriveController {
     }
   }
 
+  /**
+   * Something the phone noticed by itself: a hard fall ("crash") or an SOS it sent because nobody answered
+   * ("sos_fired"). Joins the live conversation like a tap: the backend decides what to say and ask.
+   */
+  async event(name: 'crash' | 'sos_fired'): Promise<void> {
+    if (!this.active) return;
+    const id = this.runId;
+    const job = (async () => {
+      this.abort?.abort();
+      this.deps.cancelSpeech();
+      this.patch({ partial: '' });
+      this.machine.to('listening');
+      this.machine.to('processing');
+      // soft: a server error during a crash / SOS must never switch DriveSafe OFF (the phone's own countdown,
+      // SMS and calls already work without the server)
+      await this.ask(id, { event: name }, true);
+    })();
+    this.busy = job;
+    try {
+      await job;
+    } finally {
+      if (this.busy === job) this.busy = null;
+    }
+  }
+
   /** Typed/tapped text with the switch OFF. The conversation is kept between taps (a place, then "हाँ"). */
   async runText(text: string): Promise<void> {
     if (this.active) return this.answer(text);
@@ -167,7 +264,7 @@ export class DriveController {
     this.machine.forceIdle();
     this.machine.to('activating');
     this.machine.to('listening');
-    this.patch({ partial: '', notice: '' });
+    this.patch({ partial: '', notice: '', noise: 'quiet' }); // typed words carry no noise
     this.showHeard(text);
     await this.handleUtterance(id, text, 1, true);
     if (this.runId === id) this.machine.forceIdle();
@@ -183,6 +280,10 @@ export class DriveController {
     while (this.alive(id)) {
       if (this.busy) {
         await this.busy; // a tap is being handled
+        continue;
+      }
+      if (this.onCall) {
+        await this.onCall.done; // during a phone call DriveSafe does not listen at all
         continue;
       }
       this.machine.to('listening');
@@ -203,7 +304,7 @@ export class DriveController {
         continue;
       }
       if (!this.alive(id)) break;
-      this.patch({ engineUsed: heard.provider ?? 'browser', partial: '' });
+      this.patch({ engineUsed: heard.provider ?? 'browser', partial: '', noise: heard.noise ?? 'quiet' });
       await this.handleUtterance(id, heard.text, heard.confidence, false, heard.language ?? null);
     }
     if (this.runId === id) this.endSession();
@@ -232,7 +333,7 @@ export class DriveController {
   /* ---------- one sentence ---------- */
 
   private async handleUtterance(id: number, raw: string, confidence: number, typed: boolean,
-    spokenLang: 'en' | 'hi' | null = null): Promise<void> {
+    spokenLang: 'en' | 'hi' | 'mr' | null = null): Promise<void> {
     const cfg = this.cfg();
     let text = raw;
 
@@ -254,33 +355,52 @@ export class DriveController {
       this.patch({ awake: false });
     }
 
-    this.showHeard(raw);
-    this.machine.to('processing');
-    if (confidence > 0 && confidence < cfg.threshold) {
-      await this.say(id, t(cfg.lang, 'unclear')); // never act on an uncertain transcript (and no server call)
+    if (confidence > 0 && confidence < cfg.threshold && !typed) {
+      // Never act on an uncertain transcript (and no server call). A short unsure result is usually road noise:
+      // stay quiet instead of saying "say again?" every few seconds. Only a pending yes/no question is asked again;
+      // in traffic DriveSafe says what will help ("speak up, closer to the phone").
+      const waitingForYesNo = this.context?.pending?.ask === 'confirm';
+      if (!waitingForYesNo && text.trim().split(/\s+/).length <= 2) return;
+      this.showHeard(raw);
+      this.machine.to('processing');
+      await this.say(id, t(cfg.lang, this.snap.noise && this.snap.noise !== 'quiet' ? 'unclearNoisy' : 'unclear'));
       return;
     }
+    this.showHeard(raw);
+    this.machine.to('processing');
     await this.ask(id, { text, spoken_lang: spokenLang });
   }
 
   /** Sends one turn to the backend brain and carries out the answer. */
-  private async ask(id: number, part: Pick<TurnRequest, 'event' | 'text' | 'spoken_lang'>): Promise<void> {
+  private async ask(id: number, part: Pick<TurnRequest, 'event' | 'text' | 'spoken_lang' | 'caller' | 'call_info'>, soft = false): Promise<void> {
     const cfg = this.cfg();
+    const epoch = this.callEpoch;
     let res: TurnResponse;
     try {
-      res = await this.deps.brain({ ...part, lang: cfg.lang, context: this.context, profile: cfg.profile });
+      res = await this.deps.brain({ ...part, lang: cfg.lang, context: this.context, profile: cfg.profile,
+        noise: part.event ? 'quiet' : this.snap.noise });
     } catch {
+      if (soft || this.onCall) return;
       await this.fail(id, 'serverDown');
       return;
     }
     if (!this.alive(id) && !this.isTypedRun(id)) return;
+    if (this.onCall || epoch !== this.callEpoch) return; // a call started / rang / ended meanwhile: drop this answer
     // "end" = this request is finished. The switch stays ON and DriveSafe keeps listening for the next one.
     this.context = res.session === 'end' ? null : res.context;
-    this.patch({ understoodBy: res.understood_by, ui: res.ui ?? null, action: res.action ?? this.snap.action, blocked: false });
+    this.patch({ pending: this.context?.pending?.intent ?? null, understoodBy: res.understood_by, ui: res.ui ?? null, action: res.action ?? this.snap.action, blocked: false });
+    if (res.action?.type === 'read_calls') {
+      // "who called me?": the phone reads its own call log, then the server says who it was (or "unknown number")
+      const info = this.deps.readCalls ? await this.deps.readCalls().catch(() => null) : null;
+      await this.ask(id, { event: 'call_info', call_info: info }, true);
+      return;
+    }
     if (res.action) {
       this.machine.to('executing');
       const opened = (this.deps.openAction ? this.deps.openAction(res.action) : this.deps.openUrl(res.action.web_url)) !== false;
       if (!opened) this.patch({ blocked: true }); // keep listening; the hand-off card shows "Open Maps"
+      // answering a call: say nothing (the caller would hear DriveSafe); the call itself is the confirmation
+      if (res.action.type === 'answer_call') return;
     }
     // the reply comes in the language the rider spoke (English question -> English answer and English voice)
     await this.say(id, res.reply, voiceLang(res.reply_lang, cfg.lang));
@@ -290,6 +410,7 @@ export class DriveController {
 
   private async say(id: number, text: string, lang: Lang = this.cfg().lang): Promise<void> {
     if (!this.alive(id) && !this.isTypedRun(id)) return;
+    if (this.onCall) return; // never speak into a phone call
     this.patch({ reply: text });
     this.machine.to('speaking');
     await this.deps.speak(text, lang);
@@ -310,7 +431,7 @@ export class DriveController {
     this.abort?.abort();
     this.context = null;
     this.machine.forceIdle();
-    this.patch({ active: false, awake: false, partial: '' });
+    this.patch({ active: false, awake: false, partial: '', noise: 'quiet', pending: null });
   }
 
   /* ---------- helpers ---------- */
