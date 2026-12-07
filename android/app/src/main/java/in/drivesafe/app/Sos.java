@@ -55,6 +55,32 @@ final class Sos {
     private static final String TAG = "DSSos";
     private static final String PREFS = "drivesafe_sos";
     private static final String DEFAULT_MESSAGE = "DriveSafe SOS: मुझे मदद चाहिए। I need help.";
+    private static final String DEFAULT_MESSAGE_EN = "DriveSafe SOS: I need help.";
+    private static final String DEFAULT_MESSAGE_MR = "DriveSafe SOS: मला मदत हवी आहे. I need help.";
+    private static final String DEFAULT_MESSAGE_KN = "DriveSafe SOS: ನನಗೆ ಸಹಾಯ ಬೇಕು. I need help.";
+
+    /** The rider's language (hi / mr / en), set by the app: what the phone says and shows by itself follows it. */
+    private static volatile String lang = "hi";
+
+    static void setLang(Context ctx, String l) {
+        lang = "en".equals(l) || "mr".equals(l) || "kn".equals(l) ? l : "hi";
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("lang", lang).apply();
+    }
+
+    static String lang(Context ctx) {
+        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("lang", lang);
+    }
+
+    /** One sentence in the rider's language: hi, mr, en (Kannada riders get English where no Kannada is given). */
+    static String pick(Context ctx, String hi, String mr, String en) {
+        return pick(ctx, hi, mr, en, en);
+    }
+
+    /** One sentence in the rider's language: hi, mr, en, kn. */
+    static String pick(Context ctx, String hi, String mr, String en, String kn) {
+        String l = lang(ctx);
+        return "en".equals(l) ? en : "mr".equals(l) ? mr : "kn".equals(l) ? kn : hi;
+    }
     private static final long LOCKOUT_MS = 60_000;      // one SOS per minute at most, whatever triggers it
     private static final long FRESH_FIX_MS = 60_000;    // a fix this new is used as it is
     private static final long OLD_FIX_MS = 30 * 60_000; // older than this is not sent: a wrong place is worse than none
@@ -141,8 +167,13 @@ final class Sos {
         DriveSafeNativePlugin.emit("crashDetected");
         main.postDelayed(() -> {
             if (webAnswered || !armed()) return;
-            speak(app, "आप ठीक हैं? ठीक हैं तो स्क्रीन पर ठीक हूँ दबाइए।");
-            IslandService.update("confirm", "मदद बुलाने वाला हूँ · Calling for help soon", "आप ठीक हैं?", "ठीक हूँ", "मदद");
+            speak(app, pick(app, "आप ठीक हैं? ठीक हैं तो स्क्रीन पर ठीक हूँ दबाइए।",
+                "तुम्ही ठीक आहात? ठीक असाल तर स्क्रीनवर ठीक आहे दाबा.", "Are you okay? If you are, tap I'm okay on the screen.",
+                "ನೀವು ಚೆನ್ನಾಗಿದ್ದೀರಾ? ಚೆನ್ನಾಗಿದ್ದರೆ ಸ್ಕ್ರೀನ್ ಮೇಲೆ ಚೆನ್ನಾಗಿದ್ದೀನಿ ಒತ್ತಿ."));
+            IslandService.update("confirm", pick(app, "मदद बुलाने वाला हूँ", "मदत बोलावणार आहे", "Calling for help soon",
+                    "ಸಹಾಯ ಕರೆಯಲಿದ್ದೀನಿ"),
+                pick(app, "आप ठीक हैं?", "तुम्ही ठीक आहात?", "Are you okay?", "ನೀವು ಚೆನ್ನಾಗಿದ್ದೀರಾ?"),
+                pick(app, "ठीक हूँ", "ठीक आहे", "I'm okay", "ಚೆನ್ನಾಗಿದ್ದೀನಿ"), pick(app, "मदद", "मदत", "Help", "ಸಹಾಯ"));
             IslandService.setVisible(true);
         }, 3000);
     }
@@ -154,7 +185,7 @@ final class Sos {
     static boolean onIslandAnswer(Context ctx, boolean okay) {
         if (webAnswered || !armed()) return false;
         if (okay) cancel(); else fire(ctx, false);
-        IslandService.update("idle", "DriveSafe ON", "", "हाँ", "ना");
+        IslandService.update("idle", "DriveSafe ON", "", pick(ctx, "हाँ", "हो", "Yes", "ಹೌದು"), pick(ctx, "ना", "नाही", "No", "ಬೇಡ"));
         return true;
     }
 
@@ -180,7 +211,10 @@ final class Sos {
         final List<String[]> people = contacts(app);
         if (byTimer) {
             DriveSafeNativePlugin.emit("sosFired");
-            if (!webAnswered) speak(app, people.isEmpty() ? "एक सौ बारह का कॉल स्क्रीन खोल रहा हूँ।" : "मदद बुला रहा हूँ।");
+            if (!webAnswered) speak(app, people.isEmpty()
+                ? pick(app, "एक सौ बारह का कॉल स्क्रीन खोल रहा हूँ।", "एकशे बारा चा कॉल स्क्रीन उघडतोय.", "Opening the 112 call screen.",
+                    "ನೂರ ಹನ್ನೆರಡು ಕಾಲ್ ಸ್ಕ್ರೀನ್ ತೆರೆಯುತ್ತಿದ್ದೀನಿ.")
+                : pick(app, "मदद बुला रहा हूँ।", "मदत बोलावतोय.", "Calling for help.", "ಸಹಾಯ ಕರೆಯುತ್ತಿದ್ದೀನಿ."));
         }
         if (people.isEmpty()) {
             main.post(() -> dial(app, EMERGENCY_NUMBER));
@@ -272,7 +306,8 @@ final class Sos {
     }
 
     static String message(Context ctx, Location at) {
-        String base = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("message", DEFAULT_MESSAGE);
+        String base = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("message", pick(ctx, DEFAULT_MESSAGE, DEFAULT_MESSAGE_MR, DEFAULT_MESSAGE_EN, DEFAULT_MESSAGE_KN));
         if (at == null) return base + " Location not available.";
         return base + String.format(Locale.US, " Location: https://maps.google.com/?q=%.6f,%.6f", at.getLatitude(), at.getLongitude());
     }
@@ -376,13 +411,14 @@ final class Sos {
     }
 
     private static synchronized void speak(Context ctx, String text) {
-        if (tts != null) { say(text); return; }
-        tts = new TextToSpeech(ctx, status -> { if (status == TextToSpeech.SUCCESS) say(text); });
+        final String tag = pick(ctx, "hi-IN", "mr-IN", "en-IN", "kn-IN");
+        if (tts != null) { say(text, tag); return; }
+        tts = new TextToSpeech(ctx, status -> { if (status == TextToSpeech.SUCCESS) say(text, tag); });
     }
 
-    private static void say(String text) {
+    private static void say(String text, String tag) {
         try {
-            tts.setLanguage(Locale.forLanguageTag("hi-IN"));
+            tts.setLanguage(Locale.forLanguageTag(tag));
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ds-sos");
         } catch (Exception ignored) {
             // no voice engine: the island and the vibration still tell the rider

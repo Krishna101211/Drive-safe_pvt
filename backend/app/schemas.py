@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Lang = Literal["hi", "en", "hinglish", "mr"]
+Lang = Literal["hi", "en", "hinglish", "mr", "kn"]
 # What DriveSafe just asked: request = "what do you need?", destination = "where to?", query = "what to find?",
 # confirm = a yes/no card, who = "whom?", message = "what should I write?", pick = "which Ramesh?"
 Asked = Literal["request", "destination", "query", "confirm", "who", "message", "pick"]
@@ -70,6 +70,8 @@ class Context(BaseModel):
     last_reply: str | None = Field(default=None, max_length=300)
     misses: int = 0
     lang: Lang | None = Field(default=None, description="Language of the last reply (kept for short answers like 'ok')")
+    navigating: str | None = Field(default=None, max_length=120, description="The place Maps is guiding to (set when a "
+                                    "route starts). A new place while navigating is a change of route: no yes / no card")
 
 
 class TurnRequest(BaseModel):
@@ -86,7 +88,9 @@ class TurnRequest(BaseModel):
     context: Context | None = None
     profile: Profile = Field(default_factory=Profile)
     platform: Literal["web", "android"] = Field(default="web", description='"android": places calls / sends SMS after हाँ, avoids tolls')
-    spoken_lang: Literal["en", "hi", "mr"] | None = Field(default=None, description="Language detected by speech-to-text; DriveSafe replies in it")
+    spoken_lang: Literal["en", "hi", "mr", "kn"] | None = Field(default=None, description="Language detected by speech-to-text; DriveSafe replies in it")
+    lock_lang: bool = Field(default=False, description="The app: the rider picked `lang` after ON. DriveSafe hears and "
+                                                       "answers only in it; a spoken command ('मराठीत बोल') changes it")
     stt_confidence: float | None = Field(default=None, ge=0, le=1, description="Speech-to-text confidence (0 = none given). A low-confidence 'हाँ' is never trusted")
     noise: Literal["quiet", "noisy", "loud"] = Field(
         default="quiet", description="How far the voice stood above the road, measured by the recorder. In noise "

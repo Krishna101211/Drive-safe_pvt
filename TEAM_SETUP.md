@@ -14,13 +14,44 @@ This zip has the full code (branch `feature/accuracy-marathi-bluetooth`, not yet
 - **Fixes:** the app no longer closes when DriveSafe is switched ON and OFF quickly, and the floating orb over Maps is
   no longer cut off.
 
+**New in v4 (`DriveSafe-v4-orion-kannada.apk`, 7 Dec):**
+- **"Orion" is the assistant's name.** DriveSafe acts only on sentences with it: "Orion, Aai ko call karo".
+  - Chatter, laughter and the radio are ignored on the phone; nothing is sent anywhere.
+  - No name needed for SOS words ("bachao", "help", "ಸಹಾಯ") or for answers to DriveSafe's own question ("हाँ",
+    "ಹೌದು", a name).
+  - The first answer right after switching ON doesn't need it either.
+  - Saying only "Orion" makes DriveSafe answer "जी?" and wait 8 s for the request.
+  - It's heard however speech-to-text writes it: "O Ryan", "ओरायन", "ಓರಿಯನ್".
+- **Orion Mall stays a place.** "Orion Mall chalo" doesn't wake DriveSafe; "Orion, Orion Mall chalo" navigates there.
+- **The "Orion" rule can be turned off** in ☰ ("Start with Orion"), e.g. for a noisy demo.
+- **Kannada (ಕನ್ನಡ)** is a fourth language, for Bengaluru: setup, menu, every reply, yes/no (ಹೌದು / ಬೇಡ), calls
+  ("ರಾಹುಲ್‌ಗೆ ಕಾಲ್ ಮಾಡು" finds "Rahul"), routes ("ಕೋರಮಂಗಲಕ್ಕೆ ಹೋಗಬೇಕು"), SOS, crash check, incoming calls, and the
+  phone's own SOS voice and SMS. Change by voice: "ಕನ್ನಡದಲ್ಲಿ ಮಾತಾಡು" / "Kannada mein bolo".
+- **The Kannada sentences need a native speaker's check before the finale**
+  (`backend/app/dialog/replies.py` KN_REPLIES, `src/app/copy.ts` kn).
+
+**New in v3 (`DriveSafe-v3-menu.apk`, 7 Dec):**
+- **☰ menu** (top-left): SOS, emergency contacts, Bluetooth headset, **Wispr Flow** on/off, language, bike/car,
+  night theme, setup again, **Exit DriveSafe**. It closes with ✕, a swipe to the left, a tap outside, or back.
+- **After ON**, DriveSafe asks for the language and bike/car every time. Permissions are asked only on the first
+  start.
+- **Language stays fixed** while ON: there's no auto-detect, so it doesn't flip in road noise. English means English
+  only. Change it by voice: "मराठीत बोल", "English mein bolo", "speak in Hindi".
+- **Settings by voice:** "मैं कार चला रहा हूँ" / "bike mode", "dark mode" / "light mode", "Wispr चालू करो" / "Wispr बंद".
+- **Wispr Flow:**
+  - With `WISPR_API_KEY` on the server, the rider's voice goes to Wispr Flow for speech-to-text (hands-free).
+  - Without the key, a **Wispr box** appears on the home screen, and over Maps in the floating orb. The rider taps it,
+    picks the Wispr Flow keyboard and speaks. DriveSafe takes words only from Wispr (its own mic is off) and answers
+    out loud.
+- **Back buttons** on the SOS countdown (= stop) and the crash check (= "I'm okay").
+
 ---
 
 ## 0. Quickest: the online server (no laptop, no cable)
 
 The backend runs on Render: **https://drivesafe-api-6nfv.onrender.com**. Health check: `/api/health`. The website is on
 the same address.
-1. Install **`DriveSafe-render.apk`** (`adb install -r DriveSafe-render.apk`, or copy it to the phone and open it).
+1. Install **`DriveSafe-v5-orion-render.apk`** (`adb install -r DriveSafe-v5-orion-render.apk`, or copy it to the phone and open it).
 2. Open DriveSafe. It works on Wi-Fi or mobile data.
 
 The free server **sleeps after 15 minutes with no use**. The first request after that takes up to ~50 seconds, so
@@ -106,6 +137,27 @@ Please report the screen and what you said, plus a screenshot if you can.
    the dialer.
 5. The Android back gesture goes back one step.
 
+**v3: menu, language, Wispr**
+- a. Tap ON: the "before you start" sheet appears. Pick **English**: every label is English, and DriveSafe answers in English
+  even if you speak Hindi.
+- b. While ON, say "मराठीत बोल". The reply comes in Marathi, and the menu shows मराठी.
+- c. Say "dark mode", then "मैं कार चला रहा हूँ". Check the theme and the vehicle in ☰.
+- d. ☰ → Wispr Flow ON. Tap the Wispr box, choose the Wispr Flow keyboard, speak "Shivajinagar chalo", and DriveSafe
+  answers. Then go to Maps: the floating orb shows the same box. Tap it, speak through Wispr, and DriveSafe answers.
+  Tapping outside the box gives the keyboard back to Maps.
+- e. ☰ → Bluetooth opens Android's Bluetooth screen. ☰ → Exit closes the app and the floating orb.
+- f. SOS countdown: the ← button stops it. Crash check: ← means "I'm okay".
+
+**v4: Orion and Kannada**
+- g. Switch ON. Say "Rahul ko call karo" without the name: nothing happens. Say "Orion, Rahul ko call karo": it asks,
+  and "हाँ" answers without the name.
+- h. Say "Orion Mall chalo": nothing happens. Say "Orion, Orion Mall chalo": it asks to navigate there.
+- i. Say "bachao" without the name: the SOS countdown starts. Say "ना" to stop it.
+- j. Pick ಕನ್ನಡ after ON:
+  - "Orion, ಕೋರಮಂಗಲಕ್ಕೆ ಹೋಗಬೇಕು" → "ಹೌದು"
+  - "Orion, ಅಮ್ಮನಿಗೆ ಕಾಲ್ ಮಾಡು"
+  - "Orion, ಯಾರು ಕಾಲ್ ಮಾಡಿದ್ರು?"
+
 **Home** (switch **ON**)
 6. Say "मुझे शिवाजीनगर जाना है" (or Marathi "शिवाजीनगरला जायचं आहे"). The yes/no card appears; say **हाँ / हो**, and
    Maps opens.
@@ -142,8 +194,8 @@ npm run dev          # backend on port 8000 for this, or set API_URL=http://loca
 ```
 Then open these addresses in Chrome:
 - `http://localhost:5173/?gallery=off&w=412` shows the home screen. Other screens: `listening`, `confirm`, `handoff`,
-  `unclear`, `incoming`, `unknown`, `sos`, `crash`, `safety`.
-- Add `&theme=dark` for the dark theme.
+  `unclear`, `incoming`, `unknown`, `sos`, `crash`, `safety`, `menu`, `start`, `wispr`.
+- Add `&theme=dark` for the dark theme and `&lang=en` or `&lang=mr` for English or Marathi.
 - `http://localhost:5173/?app&step=0` opens the setup screens; steps go from 0 to 6, and the backend must be running.
 
 ## 8. Rebuild the APK yourself

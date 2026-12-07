@@ -22,7 +22,7 @@ from .api import router
 from .config import Settings
 from .nlu.llm import LlmNlu
 from .services.db import Database
-from .services.providers import GroqClient, SarvamClient
+from .services.providers import GroqClient, SarvamClient, WisprClient
 from .services.ratelimit import RateLimiter
 from .services.speech import SpeechService
 from .services.store import Caches, Events, Usage
@@ -50,9 +50,10 @@ def build_services(settings: Settings, http: httpx.AsyncClient, db: Database) ->
         if settings.sarvam_ready else None
     groq = GroqClient(settings.groq_api_key, http, settings.groq_stt_model, settings.groq_llm_model) \
         if settings.groq_ready else None
+    wispr = WisprClient(settings.wispr_api_key, http) if settings.wispr_ready else None
     return Services(
         settings=settings, db=db, usage=usage, caches=caches, events=events,
-        speech=SpeechService(settings, sarvam, groq, usage, caches, events),
+        speech=SpeechService(settings, sarvam, groq, usage, caches, events, wispr),
         llm=LlmNlu(groq, usage, caches, events, enabled=settings.nlu_llm),
         limiter=RateLimiter(), http=http,
     )

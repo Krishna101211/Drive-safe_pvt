@@ -14,6 +14,8 @@ services:
         sync: false              # asked once in the Render dashboard, never in this file
       - key: GROQ_API_KEY        # backup speech-to-text + AI fallback
         sync: false
+      - key: WISPR_API_KEY       # optional: Wispr Flow speech-to-text (by approval: enterprise@wisprflow.ai)
+        sync: false
       - key: ALLOWED_ORIGINS     # the Android app (Capacitor) calls the API from these origins
         value: https://localhost,capacitor://localhost
       - key: RELEASE
@@ -27,3 +29,5 @@ services:
         value: "300"
       - key: LIMIT_GROQ_LLM_CALLS_PER_DAY
         value: "500"
+      - key: LIMIT_WISPR_STT_CALLS_PER_DAY
+        value: "300"

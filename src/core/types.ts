@@ -1,10 +1,11 @@
 /** Shapes shared with the FastAPI backend (see backend/app/schemas.py and /api/docs). */
 
-export type Lang = 'hi' | 'en' | 'hinglish' | 'mr';
+export type Lang = 'hi' | 'en' | 'hinglish' | 'mr' | 'kn';
 export type Vehicle = 'bike' | 'car';
 
 /** Browser / Android speech engines only know BCP-47 codes. Hinglish is recognised as Hindi. */
-export const webLang = (l: Lang): 'hi-IN' | 'en-IN' | 'mr-IN' => (l === 'en' ? 'en-IN' : l === 'mr' ? 'mr-IN' : 'hi-IN');
+export const webLang = (l: Lang): 'hi-IN' | 'en-IN' | 'mr-IN' | 'kn-IN' =>
+  (l === 'en' ? 'en-IN' : l === 'mr' ? 'mr-IN' : l === 'kn' ? 'kn-IN' : 'hi-IN');
 
 export type Heard = {
   text: string;
@@ -12,7 +13,7 @@ export type Heard = {
   confidence: number;
   provider?: string;
   /** language the speech engine detected: DriveSafe replies in it */
-  language?: 'en' | 'hi' | 'mr' | null;
+  language?: 'en' | 'hi' | 'mr' | 'kn' | null;
   /** how far the voice stood above the road while recording (the recorder measures it) */
   noise?: Noise;
 };
@@ -49,7 +50,9 @@ export type Pending = {
   stops?: string[];
   avoid?: ('tolls' | 'highways')[];
 };
-export type TurnContext = { pending: Pending | null; last_reply: string | null; misses: number };
+export type TurnContext = { pending: Pending | null; last_reply: string | null; misses: number;
+  /** the place Maps is guiding to: a new place said while navigating changes the route without a yes / no card */
+  navigating?: string | null };
 
 export type Action = {
   type: 'directions' | 'route_preview' | 'open_maps' | 'search' | 'show_place' | 'traffic' | 'call' | 'message' | 'ride'
@@ -94,10 +97,15 @@ export type TurnRequest = {
   /** "android": the app places calls / sends SMS itself after हाँ. The website sends "web". */
   platform?: 'web' | 'android';
   /** language detected by speech-to-text */
-  spoken_lang?: 'en' | 'hi' | 'mr' | null;
+  spoken_lang?: 'en' | 'hi' | 'mr' | 'kn' | null;
   /** in noise DriveSafe asks the rider to speak up */
   noise?: Noise;
+  /** the app: the language picked after ON is fixed (heard and answered only in it; "मराठीत बोल" changes it) */
+  lock_lang?: boolean;
 };
+
+/** A setting the rider changed by voice ("मराठीत बोल", "dark mode", "Wispr चालू करो"): the app saves it. */
+export type SettingsChange = { lang?: 'hi' | 'en' | 'mr' | 'kn'; vehicle?: Vehicle; theme?: 'light' | 'dark'; wispr?: boolean };
 
 export type UiIcon = 'maps' | 'call' | 'telegram' | 'delivery' | 'search' | 'traffic' | 'ride';
 /** What the website and the app show for a turn (built by the server so both always match). */
@@ -124,7 +132,7 @@ export type TurnResponse = {
   understood_by: 'rules' | 'llm' | 'none';
   ui: Ui;
   /** save this on the device (the server keeps nothing) */
-  profile_update?: { emergency_contacts?: Contact[] } | null;
+  profile_update?: { emergency_contacts?: Contact[]; settings?: SettingsChange } | null;
 };
 
 export type Budget = Record<string, { used: number; limit: number; left: number }>;
@@ -133,7 +141,8 @@ export type ServerConfig = {
   release: string;
   features: Record<string, boolean>;
   languages: Lang[];
-  stt: { order: string[]; sarvam: boolean; groq: boolean };
+  /** wispr: the server has a Wispr Flow key (else the Wispr switch uses the Wispr Flow keyboard) */
+  stt: { order: string[]; sarvam: boolean; groq: boolean; wispr?: boolean };
   tts: { sarvam: boolean };
   nlu_llm: boolean;
   budget: Budget;

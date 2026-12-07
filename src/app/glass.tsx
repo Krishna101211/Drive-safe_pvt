@@ -1,48 +1,26 @@
 /**
- * Building blocks of the glass design (design canvas page "Android · glass, all screens"): the animated sky orb,
- * the step dots, avatars and the countdown ring. Styles: app.css.
+ * Building blocks shared by the screens (design canvas page "Android · Orion final"): the step dots, avatars, the
+ * countdown ring and the bottom sheet. The sphere, sky and brand live in orion.tsx. Styles: app.css.
  */
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react';
-import { Check, Cross, Mic, Question, Speaker } from '../ui/lineIcons';
+import { useEffect, useRef, useState, type ReactNode, type TouchEvent } from 'react';
+import { Cross } from '../ui/lineIcons';
 
-/** off = grey and still; on = listening; thinking = faster swirl; replying = speaker; unclear = mango + "?"; done = tick */
-export type OrbMood = 'off' | 'on' | 'thinking' | 'replying' | 'unclear' | 'done';
-
-/**
- * The orb (design "orb A · Monsoon sky"): indigo to teal with drifting white clouds, a slow inner swirl, a shine on top
- * and the mic in the exact centre. `size` is a CSS length so it can follow the phone's size (e.g. min(58vw, 30dvh)).
- */
-export function GlassOrb({ size, mood = 'on', halo = false, icon }: { size: string; mood?: OrbMood; halo?: boolean; icon?: ReactNode }) {
-  const glyph = icon ?? (mood === 'unclear' ? <Question size={28} stroke={2.6} />
-    : mood === 'replying' ? <Speaker size={28} stroke={2.4} />
-      : mood === 'done' ? <Check size={30} stroke={3} /> : <Mic size={28} stroke={2.4} />);
-  return (
-    <div className={`g-orb g-orb-${mood}${halo ? ' g-orb-halo' : ''}`} style={{ '--orb': size } as CSSProperties} aria-hidden="true">
-      <div className="g-orb-swirl" />
-      <div className="g-orb-cloud-a" />
-      <div className="g-orb-cloud-b" />
-      <div className="g-orb-glint" />
-      <div className="g-orb-mic">{glyph}</div>
-    </div>
-  );
-}
-
-/** "Step 3 of 7": a long indigo dash for this step, light dots before it, grey dots after. */
+/** "Step 3 of 7": a long glowing dash for this step, coloured dots before it, faint dots after. */
 export function StepDots({ at, of }: { at: number; of: number }) {
   return (
-    <div className="g-dots" role="img" aria-label={`Step ${at + 1} of ${of}`}>
+    <div className="o-dots" role="img" aria-label={`Step ${at + 1} of ${of}`}>
       {Array.from({ length: of }, (_, n) => <span key={n} className={n === at ? 'now' : n < at ? 'done' : ''} />)}
     </div>
   );
 }
 
-const AVATAR = ['pink', 'teal', 'indigo', 'orange', 'green'];
+const AVATAR = ['pink', 'teal', 'violet', 'orange', 'green'];
 
 /** A round initial for a person (no photos: same look for everyone, works offline). */
 export function Avatar({ name, size = 60, i = 0 }: { name: string; size?: number; i?: number }) {
   const first = Array.from(name.trim())[0] ?? '?';
   return (
-    <span className={`g-avatar g-avatar-${AVATAR[i % AVATAR.length]}`} style={{ width: size, height: size, fontSize: Math.round(size * 0.4) }}
+    <span className={`o-avatar o-avatar-${AVATAR[i % AVATAR.length]}`} style={{ width: size, height: size, fontSize: Math.round(size * 0.44) }}
       aria-hidden="true">
       {first.toUpperCase()}
     </span>
@@ -60,28 +38,32 @@ export function useCountdown(seconds: number, key: string): number {
   return left;
 }
 
-/** The countdown in a glass circle with a ring that empties as time runs out (SOS: red, crash check: amber). */
+/** The countdown in a glass circle with a glowing ring that empties as time runs out (SOS: red, crash check: amber). */
 export function CountdownRing({ left, total, tone, size = 160 }: { left: number; total: number; tone: 'red' | 'amber'; size?: number }) {
-  const r = 46;
+  const r = 44;
   const c = 2 * Math.PI * r;
   const frac = total > 0 ? left / total : 0;
   return (
-    <div className={`g-ring g-ring-${tone}`} style={{ width: size, height: size }} role="timer" aria-live="off" aria-label={`${left}`}>
+    <div className={`o-ring o-glass o-ring-${tone}`} style={{ width: size, height: size, borderRadius: '50%' }} role="timer" aria-live="off" aria-label={`${left}`}>
       <svg viewBox="0 0 100 100" aria-hidden="true">
-        <circle cx="50" cy="50" r={r} className="g-ring-track" />
-        <circle cx="50" cy="50" r={r} className="g-ring-bar" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} />
+        <circle cx="50" cy="50" r={r} className="o-ring-track" />
+        <circle cx="50" cy="50" r={r} className="o-ring-bar" strokeDasharray={c} strokeDashoffset={c * (1 - frac)} />
       </svg>
-      <span className="g-ring-num">{left}</span>
+      <span className="o-ring-num" style={{ fontSize: Math.round(size * 0.42) }}>{left}</span>
     </div>
   );
 }
 
 /**
- * A bottom sheet over the dimmed screen. It always closes three ways: the ✕ button, a tap on the dimmed area, and a
- * swipe down on the sheet (drag more than ~90 px, or a quick flick).
+ * A bottom sheet over the dimmed screen. It closes three ways: the ✕ button (when shown), a tap on the dimmed area,
+ * and a swipe down on the sheet (drag more than ~90 px, or a quick flick).
  */
-export function Sheet({ label, onClose, closeLabel, role = 'dialog', className = '', children }: {
-  label: string; onClose: () => void; closeLabel: string; role?: 'dialog' | 'status'; className?: string; children: ReactNode;
+export function Sheet({ label, onClose, closeLabel, role = 'dialog', className = '', grab = true, close = true, fade = false, children }: {
+  label: string; onClose: () => void; closeLabel: string; role?: 'dialog' | 'status'; className?: string;
+  /** the little handle on top (swipe down) */ grab?: boolean;
+  /** a ✕ in the top-right corner */ close?: boolean;
+  /** dim only the lower part of the screen (yes / no card), not all of it */ fade?: boolean;
+  children: ReactNode;
 }) {
   const [dy, setDy] = useState(0);
   const start = useRef<{ y: number; t: number } | null>(null);
@@ -104,12 +86,15 @@ export function Sheet({ label, onClose, closeLabel, role = 'dialog', className =
   };
   return (
     <>
-      <div className="g-scrim" onClick={onClose} aria-hidden="true" />
-      <section className={`g-sheet ${className}`} role={role} aria-label={label}
+      <div className={'o-scrim' + (fade ? ' fade' : '')} onClick={onClose} aria-hidden="true" />
+      <section className={`o-sheet ${className}`} role={role} aria-label={label}
         style={dy ? { transform: `translateY(${dy}px)`, transition: 'none' } : undefined}
         onTouchStart={onStart} onTouchMove={onMove} onTouchEnd={onEnd} onTouchCancel={onEnd}>
-        <span className="g-grab" />
-        <button type="button" className="g-sheet-x" onClick={onClose} aria-label={closeLabel}><Cross size={24} /></button>
+        {grab && <span className="o-grab" />}
+        {close && (
+          <button type="button" className="o-round o-glass o-sheet-x" onClick={onClose} aria-label={closeLabel}
+            style={{ position: 'absolute', top: 14, right: 14, zIndex: 1 }}><Cross size={24} /></button>
+        )}
         {children}
       </section>
     </>

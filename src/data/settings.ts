@@ -1,7 +1,7 @@
 import type { Contact, Profile, Vehicle } from '../core/types';
 
-/** हिन्दी | मराठी | English. Hinglish speech is understood in all of them. */
-export type UiLang = 'hi' | 'en' | 'mr';
+/** हिन्दी | मराठी | ಕನ್ನಡ | English. Hinglish speech is understood in all of them. */
+export type UiLang = 'hi' | 'en' | 'mr' | 'kn';
 
 export type Settings = {
   lang: UiLang;
@@ -14,8 +14,13 @@ export type Settings = {
   threshold: number;
   /** people SOS texts and calls, in order (max 3). Added by voice: "Mummy ko emergency contact banao" */
   emergencyContacts: Contact[];
-  /** light = sunlight, dark = night. Changed with the sun / moon button on the home screen */
+  /** light = sunlight, dark = night. Changed in the ☰ menu or by voice ("dark mode") */
   theme: 'light' | 'dark';
+  /** the Wispr Flow switch in the ☰ menu: the rider talks to DriveSafe through Wispr Flow */
+  wispr: boolean;
+  /** "Orion" first: DriveSafe acts only when the rider says its name ("Orion, Aai ko call karo"). SOS words and
+   * answers to DriveSafe's own question never need it. Switch in the ☰ menu (off = every sentence counts). */
+  orion: boolean;
 };
 
 export const DEFAULTS: Settings = {
@@ -28,6 +33,8 @@ export const DEFAULTS: Settings = {
   threshold: 0.5,
   emergencyContacts: [],
   theme: 'light',
+  wispr: false,
+  orion: true,
 };
 
 export const CITIES = ['Pune', 'Mumbai', 'Bengaluru', 'Delhi', 'Hyderabad', 'Chennai', 'Kolkata', 'Ahmedabad', 'Jaipur', 'Lucknow'];
@@ -50,8 +57,10 @@ export function loadSettings(): Settings {
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(KEY) : null;
     const s = raw ? { ...DEFAULTS, ...JSON.parse(raw) } : { ...DEFAULTS };
-    if (s.lang !== 'hi' && s.lang !== 'en' && s.lang !== 'mr') s.lang = 'hi'; // Marathi stays Marathi after a restart
+    if (!['hi', 'en', 'mr', 'kn'].includes(s.lang)) s.lang = 'hi'; // Marathi / Kannada stay after a restart
     if (s.theme !== 'dark') s.theme = 'light';
+    s.wispr = s.wispr === true;
+    s.orion = s.orion !== false;
     if (!Array.isArray(s.emergencyContacts)) s.emergencyContacts = [];
     return s;
   } catch {

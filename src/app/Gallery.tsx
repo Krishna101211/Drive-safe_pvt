@@ -4,8 +4,8 @@
  */
 import type { Snapshot } from '../core/driveController';
 import type { Ui } from '../core/types';
-import { DEFAULTS, type Settings } from '../data/settings';
-import { CrashCheck, HomeView, IncomingCall, SafetySheet, SosCountdown } from './AppHome';
+import { DEFAULTS, type Settings, type UiLang } from '../data/settings';
+import { CrashCheck, HomeView, IncomingCall, SosCountdown, SosPeople } from './AppHome';
 import './app.css';
 
 const base: Snapshot = {
@@ -17,7 +17,7 @@ const card = { icon: 'maps' as const, title: 'शिवाजीनगर', subt
 
 const SNAPS: Record<string, Snapshot> = {
   off: base,
-  listening: { ...base, active: true, state: 'listening', heard: 'मुझे शिवाजीनगर जाना है', ui: ui({ highlight: 'शिवाजीनगर' }), noise: 'noisy' },
+  listening: { ...base, active: true, state: 'listening', heard: 'मुझे शिवाजीनगर जाना है', ui: ui({ highlight: 'शिवाजीनगर' }), noise: 'loud' },
   confirm: { ...base, active: true, state: 'listening', heard: 'मुझे शिवाजीनगर जाना है', pending: 'directions', ui: ui({ screen: 'confirm', card }) },
   handoff: {
     ...base, active: true, state: 'speaking', heard: 'हाँ',
@@ -27,35 +27,44 @@ const SNAPS: Record<string, Snapshot> = {
   unclear: { ...base, active: true, state: 'listening', heard: 'वो वाला खोलो', ui: ui({ screen: 'unclear', status: 'फिर से बोलिए', try_saying: ['शिवाजीनगर जाना है', 'Rahul को कॉल करो', 'पास में पेट्रोल पंप'] }) },
 };
 
-export default function Gallery({ name, theme, width }: { name: string; theme: 'light' | 'dark'; width?: number }) {
-  const settings: Settings = { ...DEFAULTS, theme, emergencyContacts: [{ name: 'Aai', phone: '+919800041230' }, { name: 'Vishal', phone: '+919800055501' }] };
+export default function Gallery({ name, theme, width, lang = 'hi' }: { name: string; theme: 'light' | 'dark'; width?: number; lang?: UiLang }) {
+  const settings: Settings = { ...DEFAULTS, lang, theme, wispr: name === 'wispr',
+    emergencyContacts: [{ name: 'Aai', phone: '+919800041230' }, { name: 'Vishal', phone: '+919800055501' }] };
   const noop = () => undefined;
   const say = noop;
+  const home = { settings, offline: false, noisy: false, onStart: noop, onStop: noop, onSay: noop, onToggleTheme: noop,
+    onChange: noop, onExit: noop, onBluetooth: noop, onRemoveEmergency: noop, onSetup: noop } as const;
   let screen;
   if (name === 'incoming' || name === 'unknown') {
     screen = name === 'incoming'
-      ? <IncomingCall card={{ ...card, icon: 'call', title: 'Rahul Sharma', subtitle: '98xxx 12345' }} known lang="hi" say={say} />
-      : <IncomingCall card={{ ...card, icon: 'call', title: '98xxx 77881', subtitle: '98xxx 77881' }} known={false} lang="hi" say={say} />;
+      ? <IncomingCall card={{ ...card, icon: 'call', title: 'Rahul Sharma', subtitle: '98xxx 12345' }} known lang={lang} say={say} />
+      : <IncomingCall card={{ ...card, icon: 'call', title: '98xxx 77881', subtitle: '98xxx 77881' }} known={false} lang={lang} say={say} />;
   } else if (name === 'sos') {
-    screen = <SosCountdown card={{ ...card, icon: 'call', title: 'Emergency SOS', yes: 'हाँ', no: 'ना' }} seconds={8} people={settings.emergencyContacts} lang="hi" say={say} />;
+    screen = <SosCountdown card={{ ...card, icon: 'call', title: 'Emergency SOS', yes: 'हाँ', no: 'ना' }} seconds={8} people={settings.emergencyContacts} lang={lang} say={say} />;
   } else if (name === 'crash') {
-    screen = <CrashCheck card={{ ...card, icon: 'call', yes: 'ठीक हूँ', no: 'मदद' }} seconds={20} lang="hi" say={say} />;
+    screen = <CrashCheck card={{ ...card, icon: 'call', yes: 'ठीक हूँ', no: 'मदद' }} seconds={20} lang={lang} say={say} />;
   } else if (name === 'safety') {
     screen = (
       <>
-        <HomeView settings={settings} snap={base} offline={false} headset={null} noisy={false} onToggle={noop} onSay={noop}
-          onToggleTheme={noop} onRemoveEmergency={noop} onSetup={noop} />
-        <SafetySheet lang="hi" people={settings.emergencyContacts} onRemove={noop} onSetup={noop} onClose={noop} />
+        <HomeView {...home} snap={base} headset={null} />
+        <SosPeople settings={settings} onChange={noop} onBack={noop} onSetup={noop} />
       </>
     );
+  } else if (name === 'menu' || name === 'start') {
+    // ?gallery=menu: the ☰ side menu; ?gallery=start: "before you start" after ON
+    screen = <HomeView {...home} snap={base} openPanel={name}
+      headset={{ connected: true, hasMic: true, active: false, route: 'bluetooth', name: 'Helmet' }} />;
+  } else if (name === 'wispr') {
+    // the Wispr box: Wispr Flow types the rider's words into DriveSafe
+    screen = <HomeView {...home} snap={{ ...base, active: true, state: 'listening', ui: ui({}) }} headset={null}
+      wispr={{ mode: 'keyboard', waiting: true, submit: noop }} />;
   } else {
     screen = (
-      <HomeView settings={settings} snap={SNAPS[name] ?? base} offline={false} noisy={false}
-        headset={name === 'off' ? null : { connected: true, hasMic: true, active: true, route: 'bluetooth', name: 'Helmet' }}
-        onToggle={noop} onSay={noop} onToggleTheme={noop} onRemoveEmergency={noop} onSetup={noop} />
+      <HomeView {...home} snap={SNAPS[name] ?? base}
+        headset={name === 'off' ? null : { connected: true, hasMic: true, active: true, route: 'bluetooth', name: 'Helmet' }} />
     );
   }
   // width: draw the phone at e.g. 412 px inside a wider window (fixed sheets stay inside it: transform)
   const frame = width ? { width, height: '100dvh', overflow: 'hidden', transform: 'translateZ(0)' } : undefined;
-  return <div className="ds-app" data-theme={theme} lang="hi" style={frame}>{screen}</div>;
+  return <div className="ds-app" data-theme={theme} lang={lang} style={frame}>{screen}</div>;
 }

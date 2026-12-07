@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { loadSettings, saveSettings, type Settings } from '../data/settings';
+import { isNative } from '../native/DriveSafeNative';
 import AppHome from './AppHome';
 import AppSetup from './AppSetup';
 import './app.css';
@@ -35,25 +36,35 @@ export function switchTheme(apply: () => void, from?: { x: number; y: number }):
   }).catch(() => undefined);
 }
 
-/** The Android app (design canvas "Android · glass, all screens"): the setup once, then the home screen. */
+/** Browser only (?app&theme=dark): open the app's screens in the night theme to check the design on a laptop. */
+function withPreviewTheme(s: Settings): Settings {
+  if (isNative() || typeof location === 'undefined') return s;
+  const t = new URLSearchParams(location.search).get('theme');
+  return t === 'dark' || t === 'light' ? { ...s, theme: t } : s;
+}
+
+/** The Android app (design canvas "Android · Orion final"): the setup once, then the home screen. */
 export default function AppRoot() {
-  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [settings, setSettings] = useState<Settings>(() => withPreviewTheme(loadSettings()));
   const [onboarded, setOnboarded] = useState(wasOnboarded);
   useEffect(() => saveSettings(settings), [settings]);
 
   // the page behind the app (overscroll, the keyboard) and the Android status bar area follow the theme
   useEffect(() => {
     const dark = settings.theme === 'dark';
-    document.body.style.background = dark ? '#0B1026' : '#F7F3EC';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0B1026' : '#F7F3EC');
+    document.body.style.background = dark ? '#060A1C' : '#F3F2FF';
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#060A1C' : '#F3F2FF');
   }, [settings.theme]);
 
   const toggleTheme = useCallback((from?: { x: number; y: number }) => {
     switchTheme(() => setSettings((s) => ({ ...s, theme: s.theme === 'dark' ? 'light' : 'dark' })), from);
   }, []);
 
+  // browser only (?app&w=412): draw the phone at a fixed width inside a wider window (sheets stay inside it)
+  const w = !isNative() && typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('w')) || 0 : 0;
+  const frame = w ? { width: w, height: '100dvh', overflow: 'hidden', transform: 'translateZ(0)' } : undefined;
   return (
-    <div className="ds-app" data-theme={settings.theme} lang={settings.lang}>
+    <div className="ds-app" data-theme={settings.theme} lang={settings.lang} style={frame}>
       {!onboarded
         ? <AppSetup settings={settings} onChange={setSettings} onDone={() => { markOnboarded(true); setOnboarded(true); }} />
         : <AppHome settings={settings} onChange={setSettings} onToggleTheme={toggleTheme}

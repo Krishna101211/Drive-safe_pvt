@@ -180,3 +180,34 @@ def test_setup_script_and_answers(make_client, fake):
     assert not bad["ok"] and bad["reply"] == "बाइक या कार बोलिए।" and bad["next_step"] == "vehicle"
     assert ans("language", "English")["value"] == "en"
     assert fake.calls == {}  # setup never calls Sarvam or Groq
+
+
+def test_wispr_flow_speech_to_text_request_shape():
+    """Wispr Flow (api-docs.wisprflow.ai): base64 16 kHz WAV, the locked language, names as dictionary context."""
+    import asyncio as _a
+    import base64 as _b
+    import json as _j
+
+    import httpx as _h
+
+    from app.services.providers import WisprClient
+
+    seen = {}
+
+    def handler(request: _h.Request) -> _h.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = _j.loads(request.content)
+        return _h.Response(200, json={"id": "x", "text": "Shivajinagar chalo", "detected_language": "hi", "total_time": 300})
+
+    async def go():
+        async with _h.AsyncClient(transport=_h.MockTransport(handler)) as http:
+            return await WisprClient("fl-test", http).transcribe(b"RIFFdata", "hi", ["Kaiyala"])
+
+    r = _a.run(go())
+    assert r.text == "Shivajinagar chalo" and r.provider == "wispr" and r.language == "hi"
+    assert seen["url"] == "https://platform-api.wisprflow.ai/api/v1/dash/api"
+    assert seen["auth"] == "Bearer fl-test"
+    assert _b.b64decode(seen["body"]["audio"]) == b"RIFFdata"
+    assert seen["body"]["language"] == ["hi"]
+    assert seen["body"]["context"]["dictionary_context"] == ["Kaiyala"]

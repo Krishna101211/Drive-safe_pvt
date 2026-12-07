@@ -79,10 +79,24 @@ export interface DriveSafeNativePlugin {
   /** show or hide the island (shown only while the app is minimised and DriveSafe is ON) */
   islandVisible(opts: { visible: boolean }): Promise<void>;
   islandUpdate(opts: { mode: IslandMode; title: string; text: string; yes?: string; no?: string }): Promise<void>;
+  /** Wispr mode: a text box on the island that the Wispr Flow keyboard types into over other apps ("islandText") */
+  islandWispr(opts: { enabled: boolean; hint?: string; send?: string; help?: string }): Promise<void>;
+  /** the app's theme: the floating card and Wispr box are dark at night too */
+  islandTheme(opts: { dark: boolean }): Promise<void>;
   /** bring DriveSafe back to the front */
   bringToFront(): Promise<void>;
   /** Android back on the last screen: send DriveSafe to the background (it keeps listening while ON) */
   minimize(): Promise<void>;
+  /** the Exit button: stop the floating orb and close the app */
+  exitApp(): Promise<void>;
+  /** the rider's language: the phone's own SOS voice, SOS SMS and notification follow it */
+  setLang(opts: { lang: 'hi' | 'mr' | 'en' | 'kn' }): Promise<void>;
+  /** Android's Bluetooth screen (connect / disconnect a headset there) */
+  openBluetoothSettings(): Promise<void>;
+  /** "Change route by voice" (Android accessibility helper that presses Maps' "Yes" on "Exit navigation?"): on? */
+  mapsHelperState(): Promise<{ enabled: boolean }>;
+  /** Settings → Accessibility, to turn the helper on once */
+  openMapsHelperSettings(): Promise<void>;
 
   /* Bluetooth headset / helmet: its microphone while DriveSafe is ON (falls back to the phone mic by itself) */
   headsetStatus(): Promise<HeadsetState>;
@@ -101,6 +115,8 @@ export interface DriveSafeNativePlugin {
   addListener(event: 'crashDetected' | 'sosFired', fn: () => void): Promise<PluginListenerHandle>;
   /** the Android back button / gesture (only sent while the app listens for it; otherwise the app is minimised) */
   addListener(event: 'backButton', fn: () => void): Promise<PluginListenerHandle>;
+  /** words Wispr Flow typed into the island's box (DriveSafe in the background) */
+  addListener(event: 'islandText', fn: (e: { text: string }) => void): Promise<PluginListenerHandle>;
 }
 
 export const DriveSafeNative = registerPlugin<DriveSafeNativePlugin>('DriveSafeNative');

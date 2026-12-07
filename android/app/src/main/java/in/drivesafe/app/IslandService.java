@@ -24,7 +24,14 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
+import android.view.MotionEvent;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -63,14 +70,27 @@ public class IslandService extends Service implements SensorEventListener {
     private static final int MANGO_LIGHT = Color.parseColor("#FFE3A3");
     private static final int MINT = Color.parseColor("#34D399");
     private static final int LAVENDER = Color.parseColor("#C7C9F5");
-    // glass design (design canvas "Android · glass"): sky orb, glass card, ink text
-    private static final int[] SKY = { Color.parseColor("#312E81"), Color.parseColor("#4F46E5"), Color.parseColor("#0EA5A4") };
-    private static final int[] GREEN_SKY = { Color.parseColor("#065F46"), Color.parseColor("#059669"), Color.parseColor("#0EA5A4") };
-    private static final int[] MANGO_SKY = { Color.parseColor("#FFE3A3"), Color.parseColor("#FFB627"), Color.parseColor("#F59E0B") };
+    // Orion design (design canvas "Android · Orion final", AB-08 bright / AN-08 night, AB-12 / AN-12 the bubble)
     private static final int GLASS = Color.argb(240, 255, 255, 255);
-    private static final int HAIR = Color.argb(36, 30, 27, 75);
-    private static final int INK_TEXT = Color.parseColor("#1E1B4B");
-    private static final int MUTED = Color.parseColor("#4B4775");
+    private static final int HAIR = Color.argb(20, 30, 27, 75);
+    private static final int INK_TEXT = Color.parseColor("#1B1840");
+    private static final int MUTED = Color.parseColor("#555079");
+    private static final int ACCENT = Color.parseColor("#4F46E5");
+    private static final int ACCENT_DARK = Color.parseColor("#8EC5FF");
+    private static final int[] ORION_GRAD = { Color.parseColor("#818CF8"), Color.parseColor("#6366F1"), Color.parseColor("#7C3AED") };
+    private static final int[] SPHERE = { Color.parseColor("#8B7CF6"), Color.parseColor("#6D5EEA"), Color.parseColor("#5B54E0"),
+        Color.parseColor("#3A34A8"), Color.parseColor("#241F78"), Color.parseColor("#15124D") };
+    private static final int HALO_ON = Color.argb(150, 142, 197, 255);
+    private static final int HALO_REPLY = Color.argb(170, 167, 139, 250);
+    private static final int HALO_ERROR = Color.argb(190, 255, 179, 122);
+    // night theme (the app's dark theme): deep indigo glass, light text
+    private static final int GLASS_DARK = Color.argb(235, 16, 20, 56);
+    private static final int HAIR_DARK = Color.argb(41, 142, 197, 255);
+    private static final int INK_DARK = Color.parseColor("#EEF2FF");
+    private static final int MUTED_DARK = Color.parseColor("#A9B4D9");
+    private static final int FIELD_DARK = Color.argb(28, 255, 255, 255);
+    /** the app's theme: the island at night is dark like the app, not a white flash over Maps */
+    private static volatile boolean dark = false;
 
     private static IslandService running;
     private static boolean wantVisible = false;
@@ -80,8 +100,19 @@ public class IslandService extends Service implements SensorEventListener {
     private WindowManager wm;
     private LinearLayout pill, card, buttons;
     private FrameLayout bubble, bubbleOrb, cardOrb;
-    private TextView title, text, dot, yes, no;
+    private TextView title, text, dot, yes, no, wisprSend, wisprHelp;
+    private LinearLayout wisprRow;
+    private EditText wisprEdit;
+    /** Wispr mode (the app's ☰ menu, no Wispr API key): a text box on the island that the Wispr Flow keyboard types
+     * into while DriveSafe is in the background. The window takes keyboard focus only while the rider is in the box. */
+    private static volatile boolean wisprWanted = false;
+    private static volatile String wisprHintText = "Speak with Wispr Flow…", wisprSendText = "Send",
+        wisprHelpText = "Tap here, pick the Wispr Flow keyboard and speak";
+    private boolean typing = false;
+    private final Runnable wisprAutoSend = this::sendWispr;
     private ObjectAnimator floatAnim;
+    private LinearLayout wisprField;
+    private final java.util.List<ObjectAnimator> ripples = new java.util.ArrayList<>();
     private boolean attached = false;
     private final Runnable collapse = () -> applyState("idle", "DriveSafe ON", "", lastState[3], lastState[4]);
     private final CrashDetector crash = new CrashDetector();
@@ -116,6 +147,21 @@ public class IslandService extends Service implements SensorEventListener {
         lastState = new String[] { mode, title, text, yes, no };
         IslandService s = running;
         if (s != null) s.main.post(() -> s.applyState(mode, title, text, yes, no));
+    }
+
+    static void setWispr(boolean enabled, String hint, String send, String help) {
+        wisprWanted = enabled;
+        if (hint != null && !hint.isEmpty()) wisprHintText = hint;
+        if (send != null && !send.isEmpty()) wisprSendText = send;
+        if (help != null && !help.isEmpty()) wisprHelpText = help;
+        IslandService s = running;
+        if (s != null) s.main.post(() -> s.applyState(lastState[0], lastState[1], lastState[2], lastState[3], lastState[4]));
+    }
+
+    static void setDark(boolean isDark) {
+        dark = isDark;
+        IslandService s = running;
+        if (s != null) s.main.post(() -> s.applyState(lastState[0], lastState[1], lastState[2], lastState[3], lastState[4]));
     }
 
     static void openApp(Context ctx) {
@@ -205,6 +251,8 @@ public class IslandService extends Service implements SensorEventListener {
     public void onDestroy() {
         main.removeCallbacks(collapse);
         if (floatAnim != null) floatAnim.cancel();
+        for (ObjectAnimator r : ripples) r.cancel();
+        ripples.clear();
         Sos.stopCalls(); // DriveSafe switched off: nobody else is called
         try { if (sensors != null) sensors.unregisterListener(this); } catch (Exception ignored) {}
         try { if (awake != null && awake.isHeld()) awake.release(); } catch (Exception ignored) {}
@@ -229,7 +277,9 @@ public class IslandService extends Service implements SensorEventListener {
         return new NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_mic)
             .setContentTitle("DriveSafe ON")
-            .setContentText("सुन रहा हूँ · Listening. Turn the switch OFF in DriveSafe to stop.")
+            .setContentText(Sos.pick(this, "सुन रहा हूँ। बंद करने के लिए DriveSafe में स्विच OFF करें।",
+                "ऐकतोय. बंद करण्यासाठी DriveSafe मध्ये स्विच OFF करा.", "Listening. Turn the switch OFF in DriveSafe to stop.",
+                "ಕೇಳ್ತಿದ್ದೀನಿ. ನಿಲ್ಲಿಸಲು DriveSafe ನಲ್ಲಿ ಸ್ವಿಚ್ OFF ಮಾಡಿ."))
             .setContentIntent(pi)
             .setOngoing(true)
             .setSilent(true)
@@ -259,6 +309,7 @@ public class IslandService extends Service implements SensorEventListener {
             PixelFormat.TRANSLUCENT);
         lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         lp.y = topOffset();
+        lp.alpha = 1f; // fully opaque: the sphere and the card must not let the app below show through
         try {
             wm.addView(pill, lp);
             attached = true;
@@ -270,6 +321,7 @@ public class IslandService extends Service implements SensorEventListener {
 
     private void detach() {
         if (!attached) return;
+        stopTyping();
         try { wm.removeView(pill); } catch (Exception ignored) {}
         attached = false;
     }
@@ -284,24 +336,24 @@ public class IslandService extends Service implements SensorEventListener {
 
         // ----- idle: the bubble -----
         bubble = new FrameLayout(this);
-        bubbleOrb = orbView(64, 26);
+        bubbleOrb = orbView(64, 0);
         FrameLayout.LayoutParams orbLp = new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER);
         bubble.addView(bubbleOrb, orbLp);
         dot = new TextView(this);
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(MINT);
-        g.setStroke(dp(3), Color.WHITE);
+        g.setStroke(dp(2), Color.parseColor("#0D0B36"));
         dot.setBackground(g);
         dot.setElevation(dp(12)); // in front of the orb (which has its own shadow)
-        bubble.addView(dot, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP | Gravity.END));
+        // no status dot on the floating sphere: the ripples already show it is listening (design feedback)
         // room around the orb for its float (4 dp up), its shadow and the green dot: nothing may be cut off
-        bubble.setPadding(dp(10), dp(12), dp(10), dp(14));
+        bubble.setPadding(dp(22), dp(22), dp(22), dp(24));
         bubble.setClipChildren(false);
         bubble.setClipToPadding(false);
         pill.setClipChildren(false);
         pill.setClipToPadding(false);
-        pill.addView(bubble, new LinearLayout.LayoutParams(dp(84), dp(90)));
+        pill.addView(bubble, new LinearLayout.LayoutParams(dp(112), dp(114)));
 
         // ----- talking: the glass card -----
         card = new LinearLayout(this);
@@ -317,14 +369,14 @@ public class IslandService extends Service implements SensorEventListener {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        cardOrb = orbView(48, 20);
-        row.addView(cardOrb, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        cardOrb = orbView(48, 0);
+        row.addView(cardOrb, new LinearLayout.LayoutParams(dp(56), dp(56)));
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         colLp.leftMargin = dp(12);
-        title = label(14, MUTED, true, 1);
-        text = label(19, INK_TEXT, true, 2);
+        title = label(14, MUTED, false, 1);
+        text = label(20, INK_TEXT, true, 2);
         col.addView(title);
         col.addView(text);
         row.addView(col, colLp);
@@ -346,6 +398,79 @@ public class IslandService extends Service implements SensorEventListener {
         cardLp.setMargins(dp(4), dp(2), dp(4), dp(16)); // room for the shadow
         pill.addView(card, cardLp);
 
+        // ----- Wispr Flow: a text box the Wispr Flow keyboard types into (over Maps too) -----
+        wisprRow = new LinearLayout(this);
+        wisprRow.setOrientation(LinearLayout.VERTICAL);
+        wisprRow.setPadding(dp(12), dp(10), dp(12), dp(10));
+        GradientDrawable wBg = new GradientDrawable();
+        wBg.setColor(GLASS);
+        wBg.setCornerRadius(dp(30));
+        wBg.setStroke(dp(1), HAIR);
+        wisprRow.setBackground(wBg);
+        wisprRow.setElevation(dp(12));
+        LinearLayout line = new LinearLayout(this);
+        line.setOrientation(LinearLayout.HORIZONTAL);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        wisprEdit = new EditText(this);
+        wisprEdit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        wisprEdit.setTextColor(INK_TEXT);
+        wisprEdit.setHintTextColor(MUTED);
+        wisprEdit.setSingleLine(true);
+        wisprEdit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        wisprEdit.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+        GradientDrawable eBg = new GradientDrawable();
+        eBg.setColor(Color.argb(140, 255, 255, 255));
+        eBg.setCornerRadius(dp(30));
+        eBg.setStroke(dp(1), HAIR);
+        // one capsule: the text box with the send button inside it, on the right (design AN-05 / AN-08)
+        line.setBackground(eBg);
+        line.setPadding(dp(18), dp(5), dp(6), dp(5));
+        wisprField = line;
+        wisprEdit.setBackground(null);
+        wisprEdit.setPadding(0, 0, dp(8), 0);
+        line.addView(wisprEdit, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        wisprSend = button(true);
+        wisprSend.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44));
+        wisprSend.setPadding(dp(18), 0, dp(18), 0);
+        line.addView(wisprSend, sendLp);
+        wisprRow.addView(line, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        // the how-to line: small and centred under the capsule
+        wisprHelp = label(12, MUTED, false, 2);
+        wisprHelp.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        helpLp.topMargin = dp(6);
+        wisprRow.addView(wisprHelp, helpLp);
+        LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        wLp.setMargins(dp(4), 0, dp(4), dp(16));
+        pill.addView(wisprRow, wLp);
+
+        // the window normally never takes the keyboard (Maps keeps it). A tap in the box hands it to us until the
+        // words are sent, the rider taps outside, or the keyboard is closed.
+        wisprEdit.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_UP && !typing) startTyping();
+            return false;
+        });
+        wisprEdit.setOnEditorActionListener((v, action, e) -> {
+            if (action == EditorInfo.IME_ACTION_SEND || action == EditorInfo.IME_ACTION_DONE) { sendWispr(); return true; }
+            return false;
+        });
+        wisprEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void onTextChanged(CharSequence c, int a, int b, int d) {}
+            @Override public void afterTextChanged(Editable ed) {
+                // Wispr Flow types a whole sentence at once: 1.5 s without new words = the rider has finished
+                main.removeCallbacks(wisprAutoSend);
+                if (ed.toString().trim().length() > 0) main.postDelayed(wisprAutoSend, 1500);
+            }
+        });
+        wisprSend.setOnClickListener(v -> sendWispr());
+        // a tap anywhere outside the island while typing: give the keyboard back to the app below
+        pill.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_OUTSIDE && typing) stopTyping();
+            return false;
+        });
+
         // one tap = one answer: a double tap within 1 s is ignored (a "yes" must never place a call twice)
         // (during a crash check that the web code is not answering, the phone handles the tap itself: Sos)
         no.setOnClickListener(v -> { if (firstTap() && !Sos.onIslandAnswer(this, false)) DriveSafeNativePlugin.emit("islandNo"); });
@@ -364,6 +489,27 @@ public class IslandService extends Service implements SensorEventListener {
         card.setOnLongClickListener(hold);
 
         // the orb floats gently, like on the app's screens
+        // listening: two soft rings travel outward from the sphere and dissolve (design AN-12, like the app's sphere)
+        for (int i = 0; i < 2; i++) {
+            View ring = new View(this);
+            ring.setTag("ripple");
+            GradientDrawable rd = new GradientDrawable();
+            rd.setShape(GradientDrawable.OVAL);
+            rd.setStroke(Math.max(2, dp(1.5f)), Color.argb(120, 142, 197, 255));
+            ring.setBackground(rd);
+            ring.setAlpha(0f);
+            bubbleOrb.addView(ring, 0, new FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER));
+            ObjectAnimator a = ObjectAnimator.ofPropertyValuesHolder(ring,
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.4f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.4f),
+                android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 0.6f, 0f));
+            a.setDuration(3200);
+            a.setStartDelay(i * 1600L);
+            a.setRepeatCount(ValueAnimator.INFINITE);
+            a.setInterpolator(new android.view.animation.DecelerateInterpolator(1.4f));
+            a.start();
+            ripples.add(a);
+        }
         floatAnim = ObjectAnimator.ofFloat(bubbleOrb, View.TRANSLATION_Y, 0f, -dp(4));
         floatAnim.setDuration(3000);
         floatAnim.setRepeatMode(ValueAnimator.REVERSE);
@@ -372,33 +518,92 @@ public class IslandService extends Service implements SensorEventListener {
         floatAnim.start();
     }
 
-    /** The sky orb: indigo to teal, a white rim, and a white disc with the mic in the centre. */
+    /* ---------- Wispr Flow box on the island ---------- */
+
+    private void setFocusable(boolean focusable) {
+        if (!attached) return;
+        WindowManager.LayoutParams lp = (WindowManager.LayoutParams) pill.getLayoutParams();
+        if (focusable) {
+            lp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            // touches outside still go to Maps; we only hear that they happened (to close the keyboard)
+            lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
+            lp.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+        } else {
+            lp.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            lp.flags &= ~(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH);
+        }
+        try { wm.updateViewLayout(pill, lp); } catch (Exception ignored) {}
+    }
+
+    private void startTyping() {
+        typing = true;
+        setFocusable(true);
+        wisprEdit.requestFocus();
+        main.postDelayed(() -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null && typing) imm.showSoftInput(wisprEdit, InputMethodManager.SHOW_IMPLICIT);
+        }, 120);
+    }
+
+    private void stopTyping() {
+        main.removeCallbacks(wisprAutoSend);
+        if (wisprEdit != null) {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(wisprEdit.getWindowToken(), 0);
+            wisprEdit.clearFocus();
+        }
+        if (typing) { typing = false; setFocusable(false); }
+    }
+
+    /** The words Wispr Flow typed go to DriveSafe (it answers out loud, like heard speech). */
+    private void sendWispr() {
+        main.removeCallbacks(wisprAutoSend);
+        if (wisprEdit == null) return;
+        String words = wisprEdit.getText().toString().trim();
+        if (words.isEmpty()) return;
+        wisprEdit.setText("");
+        stopTyping();
+        DriveSafeNativePlugin.emitText("islandText", words);
+    }
+
+    /**
+     * The Orion sphere (design AN-12): a glowing halo ring, the dark indigo glass ball (radial light from the top left),
+     * the three belt stars of Orion and a shine. The halo's colour shows the mood (paintOrb). discDp is unused (kept for
+     * the call sites' sizes).
+     */
     private FrameLayout orbView(int sizeDp, int discDp) {
         FrameLayout f = new FrameLayout(this);
-        f.setElevation(dp(8));
-        View sky = new View(this);
-        sky.setTag("sky");
-        f.addView(sky, new FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp), Gravity.CENTER));
-        ImageView mic = new ImageView(this);
-        GradientDrawable disc = new GradientDrawable();
-        disc.setShape(GradientDrawable.OVAL);
-        disc.setColor(Color.argb(235, 255, 255, 255));
-        mic.setBackground(disc);
-        mic.setImageResource(R.drawable.ic_stat_mic);
-        mic.setImageTintList(ColorStateList.valueOf(INDIGO));
-        int pad = dp(discDp) / 5;
-        mic.setPadding(pad, pad, pad, pad);
-        f.addView(mic, new FrameLayout.LayoutParams(dp(discDp), dp(discDp), Gravity.CENTER));
-        paintOrb(f, SKY);
+        f.setClipChildren(false);
+        View halo = new View(this);
+        halo.setTag("halo");
+        f.addView(halo, new FrameLayout.LayoutParams(dp(sizeDp + 10), dp(sizeDp + 10), Gravity.CENTER));
+        // the same sphere as the app's home screen (nebula, dust, belt stars, shine, rim): OrionSphereView
+        OrionSphereView ball = new OrionSphereView(this);
+        ball.setTag("sky");
+        GradientDrawable base = new GradientDrawable();
+        base.setShape(GradientDrawable.OVAL);
+        base.setColor(Color.parseColor("#241F78"));
+        ball.setBackground(base); // a solid disc under the drawing: the sphere is never see-through
+        ball.setElevation(dp(8));
+        ball.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) { o.setOval(0, 0, v.getWidth(), v.getHeight()); }
+        });
+        f.addView(ball, new FrameLayout.LayoutParams(dp(sizeDp), dp(sizeDp), Gravity.CENTER));
+        paintOrb(f, HALO_ON);
         return f;
     }
 
-    private void paintOrb(FrameLayout orbFrame, int[] colors) {
-        View sky = orbFrame.findViewWithTag("sky");
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, colors);
-        d.setShape(GradientDrawable.OVAL);
-        d.setStroke(dp(1), Color.argb(230, 255, 255, 255));
-        sky.setBackground(d);
+    /** No fixed ring around the sphere: the mood colours its ripples (sky blue listening, violet replying, amber error). */
+    private void paintOrb(FrameLayout orbFrame, int halo) {
+        View ring = orbFrame.findViewWithTag("halo");
+        if (ring != null) ring.setBackground(null);
+        for (int i = 0; i < orbFrame.getChildCount(); i++) {
+            View v = orbFrame.getChildAt(i);
+            if ("ripple".equals(v.getTag()) && v.getBackground() instanceof GradientDrawable) {
+                ((GradientDrawable) v.getBackground()).setStroke(Math.max(2, dp(1.5f)),
+                    Color.argb(130, Color.red(halo), Color.green(halo), Color.blue(halo)));
+            }
+        }
     }
 
     private TextView label(int sp, int color, boolean bold, int lines) {
@@ -411,12 +616,12 @@ public class IslandService extends Service implements SensorEventListener {
         return t;
     }
 
-    /** हाँ = indigo gradient (the main action); ना = white with a thin line (design A11). */
+    /** हाँ = the Orion violet gradient (the main action); ना = glass with a thin line (design AN-08). */
     private TextView button(boolean main) {
         TextView b = label(20, main ? Color.WHITE : INK_TEXT, true, 1);
         b.setGravity(Gravity.CENTER);
         GradientDrawable d = main
-            ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { INDIGO_SOFT, INDIGO, Color.parseColor("#312E81") })
+            ? new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, ORION_GRAD)
             : new GradientDrawable();
         if (!main) {
             d.setColor(Color.WHITE);
@@ -445,6 +650,30 @@ public class IslandService extends Service implements SensorEventListener {
         return bar + dp(6);
     }
 
+    /** Light or night colours for the card, the ना button and the Wispr box (the orb and हाँ stay the same). */
+    private void paintTheme() {
+        int glass = dark ? GLASS_DARK : GLASS, hair = dark ? HAIR_DARK : HAIR;
+        int ink = dark ? INK_DARK : INK_TEXT, muted = dark ? MUTED_DARK : MUTED;
+        GradientDrawable c = (GradientDrawable) card.getBackground();
+        c.setColor(glass);
+        c.setStroke(dp(1), hair);
+        GradientDrawable w = (GradientDrawable) wisprRow.getBackground();
+        w.setColor(glass);
+        w.setStroke(dp(1), hair);
+        GradientDrawable e = (GradientDrawable) wisprField.getBackground();
+        e.setColor(dark ? FIELD_DARK : Color.argb(140, 255, 255, 255));
+        e.setStroke(dp(1), hair);
+        title.setTextColor(dark ? ACCENT_DARK : ACCENT);
+        text.setTextColor(ink);
+        wisprHelp.setTextColor(muted);
+        wisprEdit.setTextColor(ink);
+        wisprEdit.setHintTextColor(muted);
+        no.setTextColor(ink);
+        GradientDrawable n = (GradientDrawable) no.getBackground();
+        n.setColor(dark ? FIELD_DARK : Color.WHITE);
+        n.setStroke(dp(1), hair);
+    }
+
     private void applyState(String mode, String t, String body, String yesText, String noText) {
         currentMode = mode;
         if ("done".equals(mode)) lastHandoffAt = android.os.SystemClock.elapsedRealtime();
@@ -453,12 +682,13 @@ public class IslandService extends Service implements SensorEventListener {
         main.removeCallbacks(collapse);
         boolean idle = "idle".equals(mode);
         boolean confirm = "confirm".equals(mode);
+        paintTheme();
 
         switch (mode) {
             case "speaking":
-            case "done": paintOrb(cardOrb, GREEN_SKY); break;
-            case "error": paintOrb(cardOrb, MANGO_SKY); break;
-            default: paintOrb(cardOrb, SKY);
+            case "done": paintOrb(cardOrb, HALO_REPLY); break;
+            case "error": paintOrb(cardOrb, HALO_ERROR); break;
+            default: paintOrb(cardOrb, HALO_ON);
         }
 
         bubble.setVisibility(idle ? View.VISIBLE : View.GONE);
@@ -472,12 +702,17 @@ public class IslandService extends Service implements SensorEventListener {
         buttons.setVisibility(confirm ? View.VISIBLE : View.GONE);
         yes.setText(yesText);
         no.setText(noText);
+        wisprRow.setVisibility(wisprWanted ? View.VISIBLE : View.GONE);
+        wisprEdit.setHint(wisprHintText);
+        wisprSend.setText(wisprSendText);
+        wisprHelp.setText(wisprHelpText);
+        if (!wisprWanted && typing) stopTyping();
 
-        // a small orb when idle, nearly the full width while talking
+        // a small orb when idle, nearly the full width while talking (and while the Wispr box is shown)
         if (attached) {
             WindowManager.LayoutParams lp = (WindowManager.LayoutParams) pill.getLayoutParams();
             int screen = getResources().getDisplayMetrics().widthPixels;
-            lp.width = idle ? WindowManager.LayoutParams.WRAP_CONTENT : Math.min(screen - dp(16), dp(520));
+            lp.width = idle && !wisprWanted ? WindowManager.LayoutParams.WRAP_CONTENT : Math.min(screen - dp(16), dp(520));
             lp.y = topOffset();
             try { wm.updateViewLayout(pill, lp); } catch (Exception ignored) {}
         }

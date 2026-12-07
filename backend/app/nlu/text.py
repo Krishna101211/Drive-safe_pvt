@@ -11,6 +11,7 @@ _SPACE = re.compile(r"\s+")
 def clean(text: str) -> str:
     """Keeps case (for display), removes punctuation incl. the Hindi danda, trims spaces."""
     s = unicodedata.normalize("NFC", text or "").replace("़", "")  # nukta: फ़ -> फ
+    s = s.replace("‌", "").replace("‍", "")  # zero-width (non-)joiners: "ಸ್ಟೇಷನ್‌ಗೆ" = "ಸ್ಟೇಷನ್ಗೆ"
     return _SPACE.sub(" ", _PUNCT.sub(" ", s)).strip()
 
 

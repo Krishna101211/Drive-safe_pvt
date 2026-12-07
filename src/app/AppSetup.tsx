@@ -8,10 +8,11 @@ import { NativeCloudSpeechProvider } from '../speech/NativeCloudSpeechProvider';
 import { NativeSpeechProvider } from '../speech/NativeSpeechProvider';
 import { SpeechError } from '../speech/SpeechProvider';
 import { Back, Bike, Car, Check, Headset, Layers, Message, Mic, People, Pin, Plus, Search, Shield, Speaker } from '../ui/lineIcons';
+import { Brand, Glow, OrionSphere, Sky, WithOrion, type GlowTone } from './orion';
 import { contactsAllowed } from './contacts';
 import { cityLabel, copy, LANG_NAME } from './copy';
-import { dialEmergency, EMERGENCY_NUMBERS } from './emergencyNumbers';
-import { Avatar, GlassOrb, StepDots } from './glass';
+import { dialEmergency, EMERGENCY_NUMBERS, numberLabel } from './emergencyNumbers';
+import { Avatar, StepDots } from './glass';
 import { syncEmergencyContacts } from './safety';
 import { useBackButton } from './useBack';
 import { createAppSpeaker } from './voice';
@@ -20,7 +21,7 @@ type Props = { settings: Settings; onChange: (s: Settings) => void; onDone: () =
 type StepId = 'welcome' | 'permissions' | 'language' | 'vehicle' | 'city' | 'emergency' | 'done' | 'mic' | 'overlay';
 type Step = Omit<SetupStep, 'id' | 'input'> & { id: StepId; input: SetupStep['input'] | 'emergency' };
 
-const asLang = (v: string): UiLang => (v === 'en' || v === 'mr' ? v : 'hi');
+const asLang = (v: string): UiLang => (v === 'en' || v === 'mr' || v === 'kn' ? v : 'hi');
 
 /** Screen 1 (design A01): DriveSafe says hello. Local: shown before the server is even asked. */
 const WELCOME: Step = { id: 'welcome', input: 'none', question: '', question_en: '', chips: [] };
@@ -30,6 +31,7 @@ const PERM_SAY: Record<UiLang, string> = {
   hi: 'रास्ता, कॉल और मैसेज के लिए मुझे माइक, कॉन्टैक्ट्स, कॉल, SMS, लोकेशन और ऊपर दिखने की अनुमति चाहिए। सब अनुमति दें दबाइए।',
   mr: 'रस्ता, कॉल आणि मेसेजसाठी मला माइक, कॉन्टॅक्ट्स, कॉल, SMS, लोकेशन आणि वर दिसण्याची परवानगी हवी. सगळ्या परवानग्या द्या दाबा.',
   en: 'For routes, calls and messages I need the mic, contacts, calls, SMS, location and to show over Maps. Tap Allow all.',
+  kn: 'ದಾರಿ, ಕಾಲ್ ಮತ್ತು ಮೆಸೇಜ್‌ಗೆ ನನಗೆ ಮೈಕ್, ಕಾಂಟ್ಯಾಕ್ಟ್ಸ್, ಕಾಲ್, SMS, ಲೊಕೇಶನ್ ಮತ್ತು ಮ್ಯಾಪ್ ಮೇಲೆ ಕಾಣಿಸುವ ಅನುಮತಿ ಬೇಕು. ಎಲ್ಲಾ ಅನುಮತಿ ಕೊಡಿ ಒತ್ತಿ.',
 };
 /** Screen 6 (A06): emergency contacts, just before "All set". Up to three, kept on the phone only. */
 const MAX_EMERGENCY = 3;
@@ -37,6 +39,7 @@ const EMERGENCY_SAY: Record<UiLang, string> = {
   hi: 'मुसीबत में किसे बुलाऊँ? तीन तक लोग चुनिए। SOS में इन्हें आपकी लोकेशन और कॉल जाएगी।',
   mr: 'अडचणीत कोणाला बोलवू? तीन जणांपर्यंत निवडा. SOS मध्ये त्यांना तुमचं लोकेशन आणि कॉल जाईल.',
   en: 'Who should I call in an emergency? Choose up to three. In an SOS they get your location and a call.',
+  kn: 'ತೊಂದರೆಯಲ್ಲಿ ಯಾರನ್ನು ಕರೆಯಲಿ? ಮೂರು ಜನರವರೆಗೆ ಆಯ್ಕೆ ಮಾಡಿ. SOS ಆದಾಗ ಅವರಿಗೆ ನಿಮ್ಮ ಲೊಕೇಶನ್ ಮತ್ತು ಕಾಲ್ ಹೋಗುತ್ತೆ.',
 };
 const EMERGENCY: Step = { id: 'emergency', input: 'emergency', question: '', question_en: '', chips: [] };
 
@@ -53,11 +56,10 @@ async function hear(lang: Lang, signal: AbortSignal): Promise<string> {
 /** Header of the setup screens: back (in a glass circle), the step dots, and room on the right. */
 function SetupHead({ at, of, onBack, back }: { at: number; of: number; onBack?: () => void; back: string }) {
   return (
-    <header className="g-head">
-      {onBack ? <button type="button" className="g-icon-btn round glass" onClick={onBack} aria-label={back}><Back /></button>
-        : <span className="g-logo">DriveSafe</span>}
+    <header className={'o-head ' + (onBack ? 'o-head-split' : 'o-head-center')}>
+      {onBack ? <button type="button" className="o-round o-glass" onClick={onBack} aria-label={back}><Back /></button> : null}
       <StepDots at={at} of={of} />
-      {onBack ? <span className="g-spacer" /> : null}
+      {onBack ? <span className="o-spacer" /> : null}
     </header>
   );
 }
@@ -65,15 +67,15 @@ function SetupHead({ at, of, onBack, back }: { at: number; of: number; onBack?: 
 /** The small listening orb at the bottom of a question screen: "सुन रहा हूँ… बोलिए “बाइक”". */
 function ListenRow({ on, text }: { on: boolean; text: string }) {
   return (
-    <div className={'g-listen' + (on ? '' : ' idle')} aria-live="polite">
-      <GlassOrb size="64px" mood={on ? 'on' : 'off'} />
+    <div className="o-listen" aria-live="polite">
+      <OrionSphere size="60px" mood={on ? 'on' : 'idle'} />
       <p>{text}</p>
     </div>
   );
 }
 
 /** A06: three slots, search by typing or by voice, and the national numbers that are always one tap away. */
-function EmergencyPicker({ lang, chosen, onChange }: { lang: UiLang; chosen: Contact[]; onChange: (list: Contact[]) => void }) {
+export function EmergencyPicker({ lang, chosen, onChange }: { lang: UiLang; chosen: Contact[]; onChange: (list: Contact[]) => void }) {
   const c = copy(lang);
   const [all, setAll] = useState<Contact[] | null>(null);       // first 200 (favourites first): the list before searching
   const [found, setFound] = useState<Contact[] | null>(null);   // search results from ALL contacts on the phone
@@ -117,51 +119,51 @@ function EmergencyPicker({ lang, chosen, onChange }: { lang: UiLang; chosen: Con
   const shown = (query.trim() ? found ?? [] : all ?? []).slice(0, 40);
   return (
     <>
-      <div className="g-slots glass" aria-label={c.sosPeople}>
+      <div className="o-slots o-glass" aria-label={c.sosPeople}>
         {Array.from({ length: MAX_EMERGENCY }, (_, n) => {
           const p = chosen[n];
           return p ? (
-            <button key={p.phone} type="button" className="g-slot" onClick={() => toggle(p)} aria-label={`${c.remove} ${p.name}`}>
+            <button key={p.phone} type="button" className="o-slot" onClick={() => toggle(p)} aria-label={`${c.remove} ${p.name}`}>
               <Avatar name={p.name} i={n} />
-              <span className="g-slot-name">{p.name}</span>
+              <span className="o-slot-name">{p.name}</span>
             </button>
           ) : (
-            <div key={`empty-${n}`} className="g-slot">
-              <span className="g-slot-empty"><Plus size={22} /></span>
-              <span className="g-slot-name" style={{ color: 'var(--muted)', fontWeight: 600, fontSize: 15 }}>{c.empty}</span>
+            <div key={`empty-${n}`} className="o-slot">
+              <span className="o-slot-empty"><Plus size={24} /></span>
+              <span className="o-slot-name" style={{ color: 'var(--muted)' }}>{c.empty}</span>
             </div>
           );
         })}
       </div>
-      <div className="g-search">
-        <label className="glass-row">
-          <Search size={22} />
+      <div className="o-search">
+        <label className="o-soft">
+          <Search size={20} />
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={c.searchName} aria-label={c.searchName} />
         </label>
-        <button type="button" className="g-btn g-btn-main g-mic-btn" onClick={() => void sayName()} disabled={hearing} aria-label={c.sayName}>
+        <button type="button" className="o-mic" onClick={() => void sayName()} disabled={hearing} aria-label={c.sayName}>
           <Mic size={24} />
         </button>
       </div>
-      {hearing && <p className="g-note" role="status">{c.listening}</p>}
-      {all === null && <p className="g-note">{c.loading}</p>}
-      {all !== null && all.length === 0 && !query.trim() && <p className="g-note">{c.noContacts}</p>}
-      {query.trim() && found !== null && found.length === 0 && <p className="g-note">“{query}” · {c.notFound}</p>}
-      <ul className="g-results">
+      {hearing && <p className="o-note" role="status">{c.listening}</p>}
+      {all === null && <p className="o-note">{c.loading}</p>}
+      {all !== null && all.length === 0 && !query.trim() && <p className="o-note">{c.noContacts}</p>}
+      {query.trim() && found !== null && found.length === 0 && <p className="o-note">“{query}” · {c.notFound}</p>}
+      <ul className="o-results">
         {shown.map((p) => (
           <li key={p.phone}>
-            <button type="button" className={'g-person glass-row' + (picked(p) ? ' on' : '')} onClick={() => toggle(p)}
+            <button type="button" className={'o-result o-soft' + (picked(p) ? ' on' : '')} onClick={() => toggle(p)}
               disabled={!picked(p) && chosen.length >= MAX_EMERGENCY} aria-pressed={picked(p)}>
               <span><b>{p.name}</b><small>{p.phone}</small></span>
-              <span className="g-add">{picked(p) ? <Check size={22} stroke={2.8} /> : <Plus size={22} />}</span>
+              <span className="o-add">{picked(p) ? <Check size={22} stroke={2.8} /> : <Plus size={22} />}</span>
             </button>
           </li>
         ))}
       </ul>
-      <p className="g-label">{c.oneTap}</p>
-      <div className="g-numbers">
+      <p className="o-label">{c.oneTap}</p>
+      <div className="o-numbers">
         {EMERGENCY_NUMBERS.map((n) => (
-          <button key={n.number} type="button" className="g-number" onClick={() => dialEmergency(n.number)} aria-label={`${n.number} ${n.en}`}>
-            <b>{n.number}</b><span>{lang === 'en' ? n.en : n.label}</span>
+          <button key={n.number} type="button" className="o-number" onClick={() => dialEmergency(n.number)} aria-label={`${n.number} ${n.en}`}>
+            <b>{n.number}</b><span>{numberLabel(n, lang)}</span>
           </button>
         ))}
       </div>
@@ -300,69 +302,76 @@ export default function AppSetup({ settings, onChange, onDone }: Props) {
   if (offline || !step) {
     return (
       <main className="scr">
+        <Sky />
         <SetupHead at={0} of={of} back={c.back} />
         <div className="scr-body scr-center">
-          <GlassOrb size="min(46vw, 26dvh, 180px)" mood={offline ? 'unclear' : 'on'} />
-          {offline ? <><h1 className="g-big">{c.offline}</h1><p className="g-line">{c.offlineLine}</p></> : <p className="g-line">{c.loading}</p>}
+          <OrionSphere size="min(46vw, 24dvh, 180px)" mood={offline ? 'unclear' : 'on'} />
+          {offline ? <><h1 className="o-big">{c.offline}</h1><p className="o-line">{c.offlineLine}</p></> : <p className="o-line">{c.loading}</p>}
         </div>
         {offline && (
           <footer className="scr-foot">
-            <button type="button" className="g-btn g-btn-main" onClick={() => void load(settings.lang)}>{c.retry}</button>
-            <button type="button" className="g-btn glass" onClick={onDone}>{c.skip}</button>
+            <button type="button" className="o-btn o-btn-main" onClick={() => void load(settings.lang)}>{c.retry}</button>
+            <button type="button" className="o-btn o-glass" onClick={onDone}>{c.skip}</button>
           </footer>
         )}
       </main>
     );
   }
 
-  /* A01 · Welcome */
+  const titles = (title: string, line: string) => (
+    <div className="o-titles"><h1>{title}</h1><p>{line}</p></div>
+  );
+
+  /* 1 · Welcome (design AN-01) */
   if (step.id === 'welcome') {
     return (
       <main className="scr">
-        {head}
-        <div className="scr-body scr-center g-enter" key={step.id}>
-          <GlassOrb size="min(56vw, 30dvh, 220px)" halo />
-          <div>
-            <h1 className="g-big">{c.welcomeTitle}</h1>
-            <p className="g-line">{c.welcomeLine}</p>
+        <Sky constellation="welcome" />
+        <header className="o-head o-head-center"><Brand size="l" /></header>
+        <div className="scr-body scr-center g-enter" key={step.id} style={{ gap: 26 }}>
+          <OrionSphere size="min(52vw, 26dvh, 210px)" mood="idle" />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <h1 className="o-welcome-title"><WithOrion text={c.welcomeTitle} /></h1>
+            <p className="o-welcome-line">{c.welcomeLine}</p>
           </div>
-          {speaking && <span className="g-speaking glass"><Speaker size={20} /> {c.speaking}</span>}
+          {speaking && <span className="o-speaking o-glass"><Speaker size={20} /> {c.speaking}</span>}
         </div>
         <footer className="scr-foot">
-          <button type="button" className="g-btn g-btn-main" onClick={next}>{c.start}</button>
+          <button type="button" className="o-btn o-btn-main" onClick={next}>{c.start}</button>
         </footer>
       </main>
     );
   }
 
-  /* A02 · Permissions */
+  /* 2 · Permissions (AN-S2) */
   if (step.id === 'permissions') {
-    const rows: { tone: string; icon: ReactNode; label: string; ok: boolean }[] = [
-      { tone: 'indigo', icon: <Mic size={22} />, label: c.permMic, ok: micOk },
-      { tone: 'green', icon: <People size={22} />, label: c.permCalls, ok: allowed },
-      { tone: 'amber', icon: <Message size={22} />, label: c.permSms, ok: allowed },
-      { tone: 'red', icon: <Pin size={22} />, label: c.permLocation, ok: allowed },
-      { tone: 'teal', icon: <Layers size={22} />, label: c.permOverlay, ok: overlayOk },
+    const rows: { tone: GlowTone; icon: ReactNode; label: string; ok: boolean }[] = [
+      { tone: 'sky', icon: <Mic size={24} />, label: c.permMic, ok: micOk },
+      { tone: 'green', icon: <People size={24} />, label: c.permCalls, ok: allowed },
+      { tone: 'amber', icon: <Message size={24} />, label: c.permSms, ok: allowed },
+      { tone: 'red', icon: <Pin size={24} />, label: c.permLocation, ok: allowed },
+      { tone: 'violet', icon: <Layers size={24} />, label: c.permOverlay, ok: overlayOk },
+      { tone: 'indigo', icon: <Headset size={24} />, label: c.headset, ok: !!headset?.connected },
     ];
     return (
       <main className="scr">
+        <Sky />
         {head}
         <div className="scr-body g-enter" key={step.id}>
-          <h1 className="g-title">{c.permTitle}</h1>
-          <p className="g-line">{c.permLine}</p>
-          <ul className="g-perm-list">
+          {titles(c.permTitle, c.permLine)}
+          <ul className="o-perm-list o-stagger">
             {rows.map((r) => (
-              <li key={r.label} className="g-perm glass-row">
-                <span className={`g-tile g-tile-${r.tone}`}>{r.icon}</span>
-                <span>{r.label}</span>
-                {r.ok && <span className="g-ok" aria-label={c.allowed}><Check size={18} stroke={3} /></span>}
+              <li key={r.label} className="o-perm o-glass">
+                <Glow tone={r.tone}>{r.icon}</Glow>
+                <b>{r.label}</b>
+                {r.ok && <span aria-label={c.allowed} style={{ display: 'flex' }}><Glow tone="green"><Check size={22} stroke={2.8} /></Glow></span>}
               </li>
             ))}
           </ul>
         </div>
         <footer className="scr-foot">
-          <p className="g-hint g-hint-green"><Shield size={20} /> {c.permPromise}</p>
-          <button type="button" className="g-btn g-btn-main" onClick={() => void allowAll()} disabled={chosen === 'allowed'}>
+          <p className="o-hint o-hint-green"><Shield size={20} /> {c.permPromise}</p>
+          <button type="button" className="o-btn o-btn-main" onClick={() => void allowAll()} disabled={chosen === 'allowed'}>
             <Check size={24} stroke={2.6} /> {chosen === 'allowed' ? c.allowed : c.allowAll}
           </button>
         </footer>
@@ -370,23 +379,24 @@ export default function AppSetup({ settings, onChange, onDone }: Props) {
     );
   }
 
-  /* A03 · Language */
+  /* 3 · Language (AN-S3) */
   if (step.id === 'language') {
     return (
       <main className="scr">
+        <Sky />
         {head}
         <div className="scr-body g-enter" key={step.id}>
-          <h1 className="g-title">{c.langTitle}</h1>
-          <p className="g-line">{c.langLine}</p>
-          <div className="g-choice-list">
-            {(step.chips.length ? step.chips : [{ value: 'hi', label: 'हिन्दी' }, { value: 'mr', label: 'मराठी' }, { value: 'en', label: 'English' }]).map((ch) => {
+          {titles(c.langTitle, c.langLine)}
+          <div className="o-choice-list o-stagger">
+            {(step.chips.length ? step.chips : [{ value: 'hi', label: 'हिन्दी' }, { value: 'mr', label: 'मराठी' }, { value: 'kn', label: 'ಕನ್ನಡ' },
+              { value: 'en', label: 'English' }]).map((ch) => {
               const on = settings.lang === ch.value;
               return (
-                <button key={ch.value} type="button" className={'g-choice' + (on ? ' on' : ' glass')} aria-pressed={on}
-                  onClick={() => chooseLang(asLang(ch.value))}>
-                  <span className="g-letter">{ch.value === 'en' ? 'A' : ch.value === 'mr' ? 'म' : 'अ'}</span>
+                <button key={ch.value} type="button" className={'o-choice' + (on ? ' on' : ' o-glass')} aria-pressed={on}
+                  onClick={() => chooseLang(asLang(ch.value))} lang={ch.value}>
+                  <span className="o-letter">{ch.value === 'en' ? 'A' : ch.value === 'mr' ? 'म' : ch.value === 'kn' ? 'ಕ' : 'अ'}</span>
                   <span>{LANG_NAME[asLang(ch.value)]}</span>
-                  {on && <span className="g-tick"><Check size={18} stroke={3} /></span>}
+                  {on && <span className="o-tick"><Check size={18} stroke={3} /></span>}
                 </button>
               );
             })}
@@ -399,22 +409,25 @@ export default function AppSetup({ settings, onChange, onDone }: Props) {
     );
   }
 
-  /* A04 · Bike or car */
+  /* 4 · Bike or car (AN-S4) */
   if (step.id === 'vehicle') {
-    const opts = [{ value: 'bike', label: c.bike, icon: <Bike size={46} stroke={2} /> }, { value: 'car', label: c.car, icon: <Car size={46} stroke={2} /> }];
+    const opts: { value: string; label: string; tone: GlowTone; icon: ReactNode }[] = [
+      { value: 'bike', label: c.bike, tone: 'sky', icon: <Bike size={72} stroke={2} /> },
+      { value: 'car', label: c.car, tone: 'amber', icon: <Car size={72} stroke={2} /> },
+    ];
     return (
       <main className="scr">
+        <Sky />
         {head}
         <div className="scr-body g-enter" key={step.id}>
-          <h1 className="g-title">{c.vehicleTitle}</h1>
-          <p className="g-line">{c.vehicleLine}</p>
-          <div className="g-cards">
+          {titles(c.vehicleTitle, c.vehicleLine)}
+          <div className="o-cards o-stagger">
             {opts.map((o) => {
               const on = (chosen ?? settings.vehicle) === o.value;
               return (
-                <button key={o.value} type="button" className={'g-card' + (on ? ' on' : ' glass')} aria-pressed={on}
+                <button key={o.value} type="button" className={'o-card' + (on ? ' on' : ' o-glass')} aria-pressed={on}
                   onClick={() => void answer('vehicle', o.value)}>
-                  <span className="g-card-icon">{o.icon}</span>
+                  <Glow tone={o.tone}>{o.icon}</Glow>
                   {o.label}
                 </button>
               );
@@ -428,85 +441,91 @@ export default function AppSetup({ settings, onChange, onDone }: Props) {
     );
   }
 
-  /* A05 · City */
+  /* 5 · City (AN-S5) */
   if (step.id === 'city') {
     return (
       <main className="scr">
+        <Sky />
         {head}
         <div className="scr-body g-enter" key={step.id}>
-          <h1 className="g-title">{c.cityTitle}</h1>
-          <p className="g-line">{again ? c.citySayName : c.cityLine}</p>
-          <div className="g-city-grid">
+          {titles(c.cityTitle, again ? c.citySayName : c.cityLine)}
+          <div className="o-city-grid o-stagger">
             {step.chips.map((ch) => {
               const other = ch.value === 'other';
               const on = !other && (chosen ?? settings.city) === ch.value;
               return (
-                <button key={ch.value} type="button" className={'g-city' + (on ? ' on' : ' glass')} aria-pressed={on}
+                <button key={ch.value} type="button" className={'o-city' + (on ? ' on' : ' o-glass')} aria-pressed={on}
                   onClick={() => { if (other) { setChosen(null); setAgain((n) => n + 1); return; } void answer('city', ch.value); }}>
                   {on && <Pin size={20} />}
-                  {other && <Plus size={20} />}
+                  {other && <Plus size={20} stroke={2.4} />}
                   {other ? c.other : cityLabel(ch.value, settings.lang)}
                 </button>
               );
             })}
           </div>
           {chosen && !step.chips.some((ch) => ch.value === chosen) && (
-            <p className="g-chosen" style={{ marginTop: 16 }}><Check size={18} stroke={3} /> {cityLabel(chosen, settings.lang)}</p>
+            <p className="o-chosen o-glass"><Check size={18} stroke={3} /> {cityLabel(chosen, settings.lang)}</p>
           )}
         </div>
         <footer className="scr-foot">
           <ListenRow on={listening} text={c.listening} />
-          {again > 0 && !listening && <button type="button" className="g-btn glass" onClick={next}>{c.later}</button>}
+          {again > 0 && !listening && <button type="button" className="o-btn o-glass" onClick={next}>{c.later}</button>}
         </footer>
       </main>
     );
   }
 
-  /* A06 · Emergency contacts */
+  /* 6 · SOS contacts (AN-S6) */
   if (step.id === 'emergency') {
     const list = settings.emergencyContacts ?? [];
     return (
       <main className="scr">
+        <Sky />
         {head}
         <div className="scr-body g-enter" key={step.id}>
-          <h1 className="g-title" style={{ marginTop: 8 }}>{c.sosTitle}</h1>
-          <p className="g-line">{c.sosLine}</p>
+          <div className="o-titles"><h1 style={{ fontSize: 28 }}>{c.sosTitle}</h1><p>{c.sosLine}</p></div>
           <EmergencyPicker lang={settings.lang} chosen={list}
             onChange={(l) => onChange({ ...settingsRef.current, emergencyContacts: l })} />
         </div>
         <footer className="scr-foot">
-          <div className="g-pair g-pair-wide">
-            <button type="button" className="g-btn glass" onClick={next}>{c.later}</button>
-            <button type="button" className="g-btn g-btn-main" onClick={next} disabled={list.length === 0}>{c.next}</button>
+          <div className="o-pair o-pair-wide">
+            <button type="button" className="o-btn o-glass" onClick={next}>{c.later}</button>
+            <button type="button" className="o-btn o-btn-main" onClick={next} disabled={list.length === 0}>{c.next}</button>
           </div>
         </footer>
       </main>
     );
   }
 
-  /* A07 · All set */
+  /* 7 · All set (AN-S7) */
   const sos = (settings.emergencyContacts ?? []).length;
   return (
     <main className="scr">
-      <header className="g-head" style={{ justifyContent: 'center' }}><StepDots at={i} of={of} /></header>
-      <div className="scr-body scr-center g-enter" key={step.id}>
-        <GlassOrb size="min(50vw, 26dvh, 200px)" mood="done" />
-        <div>
-          <h1 className="g-big">{c.readyTitle}</h1>
-          <p className="g-line">{c.readyLine}</p>
+      <Sky />
+      <header className="o-head o-head-center"><StepDots at={i} of={of} /></header>
+      <div className="scr-body scr-center g-enter" key={step.id} style={{ gap: 22 }}>
+        <div style={{ position: 'relative' }}>
+          <OrionSphere size="min(50vw, 25dvh, 200px)" mood="done">
+            <span className="o-badge"><Check size={28} stroke={3} /></span>
+          </OrionSphere>
         </div>
-        <div className="g-summary">
-          <span className="g-chip glass-row">{LANG_NAME[settings.lang]}</span>
-          <span className="g-chip glass-row">{settings.vehicle === 'car' ? <Car size={20} /> : <Bike size={20} />} {settings.vehicle === 'car' ? c.car : c.bike}</span>
-          {settings.city && <span className="g-chip glass-row"><Pin size={20} /> {cityLabel(settings.city, settings.lang)}</span>}
-          <span className="g-chip glass-row"><People size={20} /> SOS · {sos} {c.people}</span>
-          {headset?.connected && <span className="g-chip glass-row"><Headset size={20} /> {c.headset}</span>}
+        <div>
+          <h1 className="o-big" style={{ fontSize: 'clamp(32px, 9.4vw, 38px)' }}>{c.readyTitle}</h1>
+          <p className="o-line" style={{ fontSize: 19, marginTop: 4 }}><WithOrion text={c.readyLine} /></p>
+        </div>
+        <div className="o-summary">
+          <span className="o-chip o-glass">{LANG_NAME[settings.lang]}</span>
+          <span className="o-chip o-glass">
+            <Glow tone="sky">{settings.vehicle === 'car' ? <Car size={18} /> : <Bike size={18} />}</Glow> {settings.vehicle === 'car' ? c.car : c.bike}
+          </span>
+          {settings.city && <span className="o-chip o-glass"><Glow tone="red"><Pin size={18} /></Glow> {cityLabel(settings.city, settings.lang)}</span>}
+          <span className="o-chip o-glass"><Glow tone="pink"><People size={18} /></Glow> SOS · {sos} {c.people}</span>
+          {headset?.connected && <span className="o-chip o-glass"><Glow tone="indigo"><Headset size={18} /></Glow> {c.headset}</span>}
         </div>
       </div>
       <footer className="scr-foot">
-        <button type="button" className="g-btn g-btn-main" onClick={onDone}>{c.start}</button>
+        <button type="button" className="o-btn o-btn-main" onClick={onDone}>{c.start}</button>
       </footer>
     </main>
   );
 }
-

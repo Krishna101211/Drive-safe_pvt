@@ -34,6 +34,11 @@ for _mode, _words in L.MR_MODE_PHRASES.items():
 _APPS = {app: L.norm_list(words) for app, words in L.APP_NAMES.items()}
 _YES, _NO_STRONG, _NO_WEAK = (set(L.norm_list(x)) for x in (L.YES, L.NO_STRONG, L.NO_WEAK))
 _WAKE = L.norm_list(L.WAKE)
+_ORION_PLACE_NEXT = set(L.norm_list(L.ORION_PLACE_NEXT))
+_ORION_PLACE_START = tuple(L.norm_list(L.ORION_PLACE_NEXT_START))
+_ORION_PLACE_BEFORE = set(L.norm_list(L.ORION_PLACE_BEFORE))
+_WAKE_FILLERS = set(L.norm_list(L.WAKE_FILLERS))
+_WAKE_WORDS = [w.split() for w in _WAKE]  # longest first
 _HALLUCINATIONS = {normalize(h) for h in L.HALLUCINATIONS}
 _SOS, _EMERGENCY_CONTACT = L.norm_list(L.SOS), L.norm_list(L.EMERGENCY_CONTACT)
 _EMERGENCY_GLUE = {w for phrase in L.EMERGENCY_CONTACT_GLUE for w in normalize(phrase).split()}
@@ -57,14 +62,36 @@ def is_hallucination(text: str) -> bool:
 
 
 def strip_wake(text: str) -> tuple[bool, str]:
-    """'hey drive safe navigate home' -> (True, 'navigate home')."""
+    woke, rest, _ = strip_wake_full(text)
+    return woke, rest
+
+
+def strip_wake_full(text: str) -> tuple[bool, str, str]:
+    """'Orion, navigate home' -> (True, 'navigate home'). 'Orion Mall chalo' / 'Brigade Orion' -> (False, ...): places.
+    Every mention counts ('Orion! Orion! bachao' -> 'bachao'), and words said only to call it go too ('arre Orion suno').
+    Same rules as the app (src/core/wake.ts); both are tested with src/core/orion_cases.json."""
     n = normalize(text)
-    for w in _WAKE:
-        i = pad(n).find(f" {w} ")  # index in the padded string == start index of w in n
-        if i != -1:
-            rest = (n[:i] + " " + n[i + len(w):]).strip()
-            return True, " ".join(rest.split())
-    return False, n
+    words = n.split()
+    keep: list[str] = []
+    woke, i = False, 0
+    while i < len(words):
+        hit = next((ww for ww in _WAKE_WORDS if words[i:i + len(ww)] == ww), None)
+        if hit:
+            after = words[i + len(hit)] if i + len(hit) < len(words) else ""
+            place = after in _ORION_PLACE_NEXT or (after and after.startswith(_ORION_PLACE_START)) or                 (i > 0 and words[i - 1] in _ORION_PLACE_BEFORE)
+            if not place:
+                woke, i = True, i + len(hit)
+                continue
+        keep.append(words[i])
+        i += 1
+    if not woke:
+        return False, n, n
+    said = " ".join(keep)  # everything but the name: "Orion ok" -> "ok" (an answer may be a filler word)
+    while keep and keep[0] in _WAKE_FILLERS:
+        keep.pop(0)
+    while keep and keep[-1] in _WAKE_FILLERS:
+        keep.pop()
+    return True, " ".join(keep), said
 
 
 # Marathi joins these endings to the place: "शिवाजीनगरपर्यंत", "स्टेशनकडे", "बाणेरला". Longest first.
@@ -79,6 +106,24 @@ def strip_mr_ending(word: str, marathi: bool) -> str:
             return word[:-2]  # Roman Marathi: "Hinjewadila" -> "Hinjewadi"
         return word
     for end in _MR_SAFE_ENDINGS + (_MR_ENDING_LA if marathi else ()):
+        if word.endswith(end) and len(word) - len(end) >= 3:
+            return word[: -len(end)]
+    return word
+
+
+# Kannada joins these endings to the place: "ಕೋರಮಂಗಲಕ್ಕೆ", "ಸ್ಟೇಷನ್ಗೆ", "ಮೆಜೆಸ್ಟಿಕ್ ವರೆಗೆ", "ಇಂದಿರಾನಗರದಿಂದ". Longest first.
+_KN_ENDINGS = ("ಕಡೆಗೆ", "ವರೆಗೆ", "ದಿಂದ", "ನಿಂದ", "ಇಂದ", "ದಲ್ಲಿ", "ನಲ್ಲಿ", "ಕ್ಕೆ", "ಗೆ")
+
+
+def _kannada(w: str) -> bool:
+    return any("\u0c80" <= ch <= "\u0cff" for ch in w)
+
+
+def strip_kn_ending(word: str) -> str:
+    """'ಕೋರಮಂಗಲಕ್ಕೆ' -> 'ಕೋರಮಂಗಲ', 'ಸ್ಟೇಷನ್ಗೆ' -> 'ಸ್ಟೇಷನ್'. Short words are left alone."""
+    if not _kannada(word):
+        return word
+    for end in _KN_ENDINGS:
         if word.endswith(end) and len(word) - len(end) >= 3:
             return word[: -len(end)]
     return word
@@ -100,7 +145,7 @@ def extract_place(text: str) -> str:
     words = [o for o, lw, d in zip(orig, low, drop) if not d and lw not in _DROP_WORDS]
     if words:
         marathi = detect_lang(text) == "mr"
-        words[-1] = strip_mr_ending(words[-1], marathi)
+        words[-1] = strip_kn_ending(strip_mr_ending(words[-1], marathi))
         words = [w for w in words if normalize(w) not in _DROP_WORDS]
     return " ".join(words).strip()
 
@@ -218,7 +263,13 @@ def contact_and_message(text: str) -> tuple[str | None, str | None]:
     return contact or None, msg or None
 
 
+# "जी" alone is a polite yes; inside a sentence ("Rahul ji ko call karo") it is only respect, never an answer
+_YES_ALONE = {"ji", "jee", "जी", "ji haan", "जी हाँ", "जी हां", "ji ha"}
+
+
 def parse_yes_no(text: str) -> str | None:
+    if normalize(text) in _YES_ALONE:
+        return "yes"
     toks = normalize(text).split(" ") if normalize(text) else []
     padded = pad(" ".join(toks))
     if any(contains(padded, w) for w in _NO_STRONG):
@@ -444,12 +495,14 @@ _HI_ONLY = {"है", "हैं", "नहीं", "मुझे", "को", "�
 
 
 def detect_lang(text: str) -> str | None:
-    """'en' / 'hi' / 'mr' from the words themselves, or None when unsure (short answers like 'ok', 'हाँ' -> None).
+    """'en' / 'hi' / 'mr' / 'kn' from the words themselves, or None when unsure (short answers like 'ok', 'हाँ' -> None).
     Used when the speech engine did not tell us the language, and to tell Marathi from Hindi (same script)."""
     words = normalize(text).split()
     if not words:
         return None
     mr = sum(w in _MR_ONLY for w in words) + sum(1 for w in words if w.endswith(("ायचं", "ायचंय", "णार", "तोय", "तेय")))
+    if _kannada(text):
+        return "kn"  # Kannada has its own script
     if any("\u0900" <= ch <= "\u097f" for ch in text):
         hi = sum(w in _HI_ONLY for w in words)
         return "mr" if mr > hi else "hi"
@@ -508,9 +561,11 @@ def is_sos(text: str) -> bool:
 
 _NOT_OKAY = L.norm_list(["theek nahi", "thik nahi", "theek nahin", "ठीक नहीं", "ठीक नही", "not ok", "not okay",
                          "not fine", "not alright", "chot lagi", "chot lag gayi", "चोट लगी", "चोट लग गई", "dard",
-                         "दर्द", "hurt", "injured"])
+                         "दर्द", "hurt", "injured", "ಚೆನ್ನಾಗಿಲ್ಲ", "ಸರಿ ಇಲ್ಲ", "ನೋವು", "ನೋವಾಗಿದೆ", "ಗಾಯ", "ಗಾಯ ಆಗಿದೆ"])
 _OKAY = L.norm_list(["theek", "thik", "ठीक", "fine", "ok", "okay", "alright", "all good", "sahi", "सही", "bach gaya",
-                     "bach gayi", "बच गया", "बच गई", "kuch nahi hua", "kuchh nahi hua", "कुछ नहीं हुआ", "safe"])
+                     "bach gayi", "बच गया", "बच गई", "kuch nahi hua", "kuchh nahi hua", "कुछ नहीं हुआ", "safe",
+                     "ಚೆನ್ನಾಗಿದ್ದೀನಿ", "ಚೆನ್ನಾಗಿದ್ದೇನೆ", "ಪರವಾಗಿಲ್ಲ", "ಏನೂ ಆಗಿಲ್ಲ", "ಸರಿ ಇದ್ದೀನಿ", "ಓಕೆ", "chennagiddini",
+                     "paravagilla"])
 
 
 def parse_okay(text: str) -> str | None:

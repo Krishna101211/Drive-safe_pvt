@@ -4,4 +4,6 @@
     <string name="title_activity_main">DriveSafe</string>
     <string name="package_name">in.drivesafe.app</string>
     <string name="custom_url_scheme">in.drivesafe.app</string>
+    <string name="maps_helper_label">DriveSafe · change route by voice</string>
+    <string name="maps_helper_description">When you tell DriveSafe a new place while Google Maps is guiding you, Maps asks \"Exit navigation?\". DriveSafe presses Yes for you, only on that question, only in Google Maps, only right after your voice command. It reads nothing else.</string>
 </resources>

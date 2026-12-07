@@ -20,13 +20,13 @@ from .text import clean, normalize
 # ---------------- Devanagari -> English letters (enough for names) ----------------
 
 _VOWELS = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au",
-           "ऋ": "ri", "ऑ": "o", "ॲ": "e"}
+           "ऋ": "ri", "ऑ": "o", "ॲ": "e", "ऎ": "e", "ऒ": "o"}
 _MATRAS = {"ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ृ": "ri",
-           "ॉ": "o", "ॅ": "e"}
+           "ॉ": "o", "ॅ": "e", "ॆ": "e", "ॊ": "o"}
 _CONS = {"क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n", "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "n",
          "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n", "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
          "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m", "य": "y", "र": "r", "ल": "l", "ळ": "l", "व": "v",
-         "श": "sh", "ष": "sh", "स": "s", "ह": "h"}
+         "श": "sh", "ष": "sh", "स": "s", "ह": "h", "ऱ": "r"}
 _VIRAMA = "्"
 _NASAL = {"ं": "n", "ँ": "n", "ः": "h"}
 
@@ -58,9 +58,15 @@ def _translit_word(w: str) -> str:
     return "".join(out)
 
 
+def kannada_to_devanagari(text: str) -> str:
+    """Kannada and Devanagari letters sit at the same places in Unicode (both follow the old Indian ISCII layout), so
+    a Kannada name becomes Devanagari by a fixed shift: "ರಾಹುಲ್" -> "राहुल". Then the Devanagari rules below apply."""
+    return "".join(chr(ord(ch) - 0x380) if "ಀ" <= ch <= "೿" else ch for ch in text)
+
+
 def to_latin(text: str) -> str:
     """'राहुल शर्मा' -> 'rahul sharma' (approximate, for matching only)."""
-    return " ".join(_translit_word(w) for w in normalize(text).split())
+    return " ".join(_translit_word(w) for w in normalize(kannada_to_devanagari(text)).split())
 
 
 # ---------------- sound-alike key ----------------
@@ -74,7 +80,7 @@ _SOUND = [
 
 def sound_key(word: str) -> str:
     """'Shreyas' / 'Shrayas' / 'श्रेयस' -> close keys. Also merges double letters and a final 'a' / 'h'."""
-    s = to_latin(word) if re.search(r"[ऀ-ॿ]", word) else normalize(word)
+    s = to_latin(word) if re.search(r"[ऀ-ॿಀ-೿]", word) else normalize(word)
     s = re.sub(r"[^a-z]", "", s)
     for a, b in _SOUND:
         s = s.replace(a, b)
@@ -93,16 +99,24 @@ def _tokens(name: str) -> list[str]:
 _NOISE = {"ji", "जी", "bhai", "भाई", "sir", "सर", "madam", "मैडम", "didi", "दीदी", "bhaiya", "भैया", "ko", "को",
           "sirf", "सिर्फ", "सिर्फ़", "just", "only", "wala", "wale", "wali", "वाला", "वाले", "वाली", "the",
           # Marathi: "ला" written apart, and respect words ("Rahul भाऊ", "Sunita ताई", "Patil साहेब")
-          "ला", "la", "भाऊ", "bhau", "दादा", "dada", "ताई", "tai", "साहेब", "saheb", "राव", "rao", "मावशी", "mavshi"}
+          "ला", "la", "भाऊ", "bhau", "दादा", "dada", "ताई", "tai", "साहेब", "saheb", "राव", "rao", "मावशी", "mavshi",
+          # Kannada: "ಗೆ" written apart, and respect words ("Rahul ಅಣ್ಣ", "Gopal ಸರ್", "Shilpa ಅಕ್ಕ")
+          "ಗೆ", "ge", "ಅಣ್ಣ", "anna", "ಅಕ್ಕ", "akka", "ಸರ್", "ಮೇಡಂ", "ಅವರಿಗೆ", "avrige", "ಅವರ"}
 MIN_SCORE = 0.75
 
 
 # Marathi joins the ending to the name: "राहुलला" (to Rahul), "आईला", "दादांना", "सुरेशकडे", "राहुलचा".
 _MR_NAME_ENDINGS = ("ांना", "कडे", "ला", "ना", "चा", "ची", "चे", "च्या")
+# Kannada: "ರಾಹುಲ್ಗೆ" (to Rahul), "ಅಮ್ಮನಿಗೆ", "ಗೋಪಾಲ್ ಅವರಿಗೆ", "ರಾಹುಲ್ದು"
+_KN_NAME_ENDINGS = ("ಅವರಿಗೆ", "ರಿಗೆ", "ನಿಗೆ", "ಳಿಗೆ", "ಗೆ", "ಕ್ಕೆ", "ಅವರ", "ದು")
 
 
 def _strip_name_ending(word: str) -> str:
-    if any("ऀ" <= ch <= "ॿ" for ch in word):
+    if any("ಀ" <= ch <= "೿" for ch in word):
+        for end in _KN_NAME_ENDINGS:
+            if word.endswith(end) and len(word) - len(end) >= 2:
+                return word[: -len(end)]
+    elif any("ऀ" <= ch <= "ॿ" for ch in word):
         for end in _MR_NAME_ENDINGS:
             if word.endswith(end) and len(word) - len(end) >= 2:
                 return word[: -len(end)]

@@ -59,7 +59,7 @@ export type TranscribeResult = {
   text: string;
   provider: string;
   confidence: number;
-  language: 'en' | 'hi' | 'mr' | null;
+  language: 'en' | 'hi' | 'mr' | 'kn' | null;
   /** loud background: suggest the headset mic */
   noisy?: boolean;
   /** place names fixed after speech-to-text, "heard → fixed" */
@@ -68,10 +68,14 @@ export type TranscribeResult = {
 
 /** `city` only fixes mis-heard place names afterwards; it is NOT sent to the engine as a hint (hints made Sarvam
  * "hear" the city in road noise). */
-export async function postTranscribe(clip: Blob, lang: Lang, keyterms: string[], signal: AbortSignal, city?: string | null) {
+export async function postTranscribe(clip: Blob, lang: Lang, keyterms: string[], signal: AbortSignal, city?: string | null,
+  opts: { lock?: boolean; engine?: 'wispr' } = {}) {
   const form = new FormData();
   form.append('audio', clip, 'clip.wav');
   form.append('lang', lang);
+  // lock: the language picked after ON (no auto-detect, so road noise can't flip it); engine: the Wispr Flow switch
+  if (opts.lock) form.append('lock', 'true');
+  if (opts.engine) form.append('engine', opts.engine);
   if (keyterms.length) form.append('keyterms', JSON.stringify(keyterms));
   if (city) form.append('city', city);
   const r = await fetch(`${API_BASE}/api/v1/transcribe`, { method: 'POST', body: form, signal });

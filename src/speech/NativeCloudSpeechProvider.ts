@@ -19,7 +19,7 @@ function wavBlob(base64: string): Blob {
  * The web recorder stops once the app is in the background; this one does not.
  */
 export class NativeCloudSpeechProvider implements SpeechProvider {
-  readonly name = 'Sarvam / Groq';
+  readonly name: string;
 
   constructor(
     private keyterms: () => string[] = () => [],
@@ -27,7 +27,11 @@ export class NativeCloudSpeechProvider implements SpeechProvider {
     private city: () => string | null = () => null,
     /** loud background, or which mic was used: the app shows a hint */
     private onAudio: (info: { noisy: boolean; route: 'bluetooth' | 'phone' }) => void = () => undefined,
-  ) {}
+    /** lock = the language picked after ON; engine "wispr" = the rider's Wispr Flow switch (server has the key) */
+    private opts: () => { lock?: boolean; engine?: 'wispr' } = () => ({}),
+  ) {
+    this.name = opts().engine === 'wispr' ? 'Wispr Flow' : 'Sarvam / Groq';
+  }
 
   isSupported(): boolean {
     return isNative();
@@ -59,7 +63,7 @@ export class NativeCloudSpeechProvider implements SpeechProvider {
     }
     if (signal.aborted) throw new SpeechError('aborted');
     try {
-      const r = await postTranscribe(wavBlob(wav), lang, this.keyterms(), signal, this.city());
+      const r = await postTranscribe(wavBlob(wav), lang, this.keyterms(), signal, this.city(), this.opts());
       const text = r.text.trim();
       trace('heard', { text, provider: r.provider, fixes: r.corrections });
       if (r.noisy && !noisy) this.onAudio({ noisy: true, route });

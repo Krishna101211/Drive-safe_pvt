@@ -20,10 +20,11 @@ from ..features import DEMO_CONTACTS
 from ..languages import codes
 from ..nlu import rules
 from ..nlu.names import clean_message, match_names
+from ..nlu.settings_cmd import settings_command
 from ..nlu.text import normalize
 from ..schemas import Action, Card, Contact, Context, Handoff, Pending, TurnRequest, TurnResponse, Ui
 from . import actions
-from .replies import (AND, CRASH_HINT, HANDOFF, SOS_HINT, STATUS, STATUS_LANG, TRY_SAYING, UNKNOWN_CALLER, YES_NO_HINT, ago, label,
+from .replies import (AND, CARD_WORDS, CRASH_HINT, HANDOFF, SOS_HINT, STATUS, STATUS_APP_HI, STATUS_LANG, TRY_SAYING, UNKNOWN_CALLER, YES_NO_HINT, ago, label,
                       render)
 
 MAX_MISSES = 2  # "didn't understand" twice in a row -> stop asking (design: "Try 1 of 2")
@@ -70,6 +71,8 @@ class _Turn:
         phone_ctl = bool(action and action.type in ("answer_call", "reject_call"))  # no app opens: no hand-off card
         if screen is None:
             screen = "confirm" if pending and pending.ask == "confirm" else ("handoff" if action and not phone_ctl else "listening")
+        if card and self.req.lock_lang:
+            card = self._one_language(card)
         ui = Ui(screen=screen, highlight=self.highlight, status=self._status(screen, action, misses, pending), card=card,
                 handoff=self._handoff(text, action) if action and not phone_ctl else None, countdown=countdown)
         if screen in ("unclear", "gave_up"):
@@ -77,11 +80,24 @@ class _Turn:
             ui.tries = {"used": min(misses or MAX_MISSES, MAX_MISSES), "max": MAX_MISSES}
         return TurnResponse(
             intent=self.intent, reply=text, reply_lang=codes(self.lang)["tts"], action=action,
-            context=Context(pending=pending, last_reply=text, misses=misses, lang=self.lang),  # type: ignore[arg-type]
+            context=Context(pending=pending, last_reply=text, misses=misses, lang=self.lang,  # type: ignore[arg-type]
+                            navigating=self._navigating(action)),
             session="end" if end else "continue", expect=pending.ask if pending else None,
             understood_by=self.by,  # type: ignore[arg-type]
             ui=ui, profile_update=profile_update,
         )
+
+    def _one_language(self, card: Card) -> Card:
+        """The app: the card's hint, buttons and fixed titles in the rider's language only (English = English only)."""
+        def w(text: str) -> str:
+            return CARD_WORDS.get(text, {}).get(self.lang, text)
+        sub = card.subtitle
+        if card.title == "गिरने का झटका लगा · Hard fall detected":
+            sub = {"en": f"Help in {actions.CRASH_SECONDS} s", "mr": f"{actions.CRASH_SECONDS} सेकंदात मदत बोलावेन",
+                   "kn": f"{actions.CRASH_SECONDS} ಸೆಕೆಂಡಲ್ಲಿ ಸಹಾಯ ಕರೆಯುತ್ತೀನಿ"}.get(
+                self.lang, f"{actions.CRASH_SECONDS} सेकंड में मदद बुलाऊँगा")
+        return card.model_copy(update={"hint": w(card.hint), "yes": w(card.yes), "no": w(card.no), "title": w(card.title),
+                                       "subtitle": sub})
 
     def say(self, key: str, values: dict[str, str] | None = None, **kw) -> TurnResponse:
         return self.out(render(key, self.lang, values), **kw)
@@ -90,7 +106,8 @@ class _Turn:
         return self.say(key, values, pending=pending, misses=misses)
 
     def _status(self, screen: str, action: Action | None, misses: int, pending: Pending | None = None) -> str:
-        st = STATUS_LANG.get(self.lang, STATUS)  # Marathi / English riders see their own language
+        # Marathi / English / Kannada riders see their own language; in the app (one language) Hindi riders too
+        st = STATUS_LANG.get(self.lang) or (STATUS_APP_HI if self.req.lock_lang else STATUS)
         if screen == "confirm" and pending and pending.intent in _SAFETY_INTENTS:
             return st["sos_armed" if pending.intent == "sos" else "crash_check"]
         if screen == "handoff" and action:
@@ -137,13 +154,22 @@ class _Turn:
 
         safety = bool(self.features.get("sos"))
         if safety and self.req.event == "crash":  # the phone felt a hard fall (its own countdown is already running)
-            self.lang = self.ctx.lang or self.req.lang
+            self.lang = self.kept_lang()
             return self.crash_check()
         if safety and self.req.event == "sos_fired":  # nobody answered: the phone has sent the SOS by itself
-            self.lang = self.ctx.lang or self.req.lang
+            self.lang = self.kept_lang()
             return self.sos_sent(act=False)
 
         text = self.req.text.strip()
+        woke, rest, said = rules.strip_wake_full(text)
+        if woke and not rest and self.ctx.pending and said:
+            rest = said  # "Orion ok" / "Orion ji" while DriveSafe asks: that is the answer
+        if woke and not rest and not self.ctx.pending:  # only "Orion": ask what to do
+            self.lang = self.kept_lang()
+            self.intent = {"intent": "wake"}
+            return self.ask("askWhat", Pending(ask="request"))
+        if woke and rest:
+            text = rest  # "Orion, ghar chalo": the assistant's name is never part of the request ("Orion Mall" stays)
         self.lang = self.reply_lang(text)
         p = self.ctx.pending
         ctl = rules.control(text)  # stop / cancel / repeat never wait for the model
@@ -153,6 +179,11 @@ class _Turn:
                 self.intent = {"intent": "sos_cancel" if p.intent == "sos" else "crash_ok"}
                 return self.say("sosCancelled" if p.intent == "sos" else "crashOk", end=True)
             return self.control(ctl)
+
+        if not (p and (p.ask == "message" or p.intent in _SAFETY_INTENTS)):  # never while dictating or in an SOS
+            cmd = settings_command(text)
+            if cmd:
+                return self.change_setting(cmd)
 
         if self.req.platform == "android" and not (p and p.ask == "message") and rules.last_call_request(text):
             # "who called me?": the phone reads its own call log, then sends event "call_info" (one call, no log)
@@ -190,12 +221,36 @@ class _Turn:
             return self.control(u["intent"])
         return self.decide(self.merge(u, text))
 
+    def kept_lang(self) -> str:
+        """The conversation's language for events (a call, a fall): the locked one in the app, else the last reply's."""
+        return self.req.lang if self.req.lock_lang else (self.ctx.lang or self.req.lang)
+
+    def change_setting(self, cmd: dict) -> TurnResponse:
+        """A setting changed by voice. The app saves it (profile_update.settings); the answer comes in the new language."""
+        self.intent = {"intent": "settings", **cmd}
+        if "lang" in cmd:
+            self.lang = cmd["lang"]
+            key = "setLang"
+        elif "vehicle" in cmd:
+            key = "setBike" if cmd["vehicle"] == "bike" else "setCar"
+        elif "theme" in cmd:
+            key = "setDark" if cmd["theme"] == "dark" else "setLight"
+        else:
+            key = "setWisprOn" if cmd.get("wispr") else "setWisprOff"
+        return self.say(key, end=True, profile_update={"settings": cmd})
+
     def reply_lang(self, text: str) -> str:
         """Answer in the language the rider spoke: English -> English, Marathi -> Marathi, Hindi -> Hindi (or Hinglish).
         Short answers ('ok', 'हाँ') and bare place names keep the conversation's language."""
+        if self.req.lock_lang:
+            # the app's language lock: hear and answer only in the language picked after ON (a spoken command
+            # changes it, see change_setting). Mixed English words still work; the reply language never flips.
+            return self.req.lang
         if self.ctx.pending and self.ctx.pending.ask == "message":
-            return self.ctx.lang or self.req.lang  # a dictated message never changes the reply language
+            return self.kept_lang()  # a dictated message never changes the reply language
         words = rules.detect_lang(text)
+        if words == "kn" or self.req.spoken_lang == "kn":  # Kannada has its own script: never mistaken
+            return "kn"
         if words == "mr":  # Marathi words win: speech engines often label Marathi audio as Hindi (same script)
             return "mr"
         spoken = self.req.spoken_lang or words
@@ -210,7 +265,7 @@ class _Turn:
             if marathi_rider:  # "शिवाजीनगर" / "हो": nothing Hindi about it, keep the rider's Marathi
                 return "mr"
             return self.req.lang if self.req.lang in ("hi", "hinglish") else "hi"
-        return self.ctx.lang or self.req.lang
+        return self.kept_lang()
 
     async def understand_text(self, text: str, asked: str) -> dict:
         u = await self.understand(text, asked) if self.understand else None
@@ -388,6 +443,12 @@ class _Turn:
                         question=self.ctx.last_reply or "", hint=YES_NO_HINT)
         return None
 
+    def _navigating(self, action: Action | None) -> str | None:
+        """Remember the place Maps is guiding to (a new route replaces it); kept across turns until DriveSafe stops."""
+        if action and action.type == "directions":
+            return (action.label or "")[:120] or "route"
+        return self.ctx.navigating
+
     def _route_card(self, said: str, mode: str, question: str) -> Card:
         sub = " · ".join(x for x in (self.prof.city, label(mode, self.lang)) if x)
         return Card(icon="maps", title=said, subtitle=sub, question=question, hint=YES_NO_HINT)
@@ -419,6 +480,10 @@ class _Turn:
         spoken = kind == "spoken" or any(k == "spoken" for _, _, k in resolved)
         self.highlight = said
 
+        # Maps is already guiding the rider and they name a new place ("Orion, Wakad chalo instead"): they have decided,
+        # so the route changes at once (no yes / no card while riding). The first route still asks "चलें?".
+        if self.ctx.navigating and not confirmed:
+            changed, confirmed, intent = True, True, "change_destination"
         if spoken and not confirmed:  # design rule 6: never act without a हाँ for a spoken place
             if changed:
                 key, values = "confirmChange", {"place": said}
@@ -571,7 +636,7 @@ class _Turn:
         a clear हाँ / ना; if the rider says nothing, the phone just keeps ringing as usual."""
         c = caller or Contact(name="", phone="")
         self.intent = {"intent": "incoming_call", "contact": c.name or None}
-        self.lang = self.ctx.lang or self.req.lang
+        self.lang = self.kept_lang()
         q = render("incomingCall", self.lang, {"name": c.name}) if c.name else render("incomingUnknown", self.lang)
         if c.name:
             self.highlight = c.name
@@ -593,7 +658,7 @@ class _Turn:
 
     # =============== "who called me?" ===============
     def last_call(self, info) -> TurnResponse:
-        self.lang = self.ctx.lang or self.req.lang
+        self.lang = self.kept_lang()
         if info is None:
             return self.say("noRecentCalls", end=True)
         name = info.name or UNKNOWN_CALLER.get(self.lang, UNKNOWN_CALLER["en"])

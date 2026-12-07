@@ -42,7 +42,7 @@ function fakeBrain(calls: TurnRequest[]) {
 }
 
 function setup(script: (string | Heard | SpeechError)[], over: Partial<DriveConfig> = {}, opts: {
-  providers?: SpeechProvider[]; brain?: Deps['brain']; newTab?: boolean; partials?: string[];
+  providers?: SpeechProvider[]; brain?: Deps['brain']; newTab?: boolean; partials?: string[]; now?: () => number;
 } = {}) {
   const spoken: string[] = [];
   const opened: string[] = [];
@@ -55,6 +55,7 @@ function setup(script: (string | Heard | SpeechError)[], over: Partial<DriveConf
     cancelSpeech: () => undefined,
     openUrl: (u) => { if (opts.newTab !== false) opened.push(u); return opts.newTab !== false; },
     sleep: async () => undefined,
+    ...(opts.now ? { now: opts.now } : {}),
   };
   const prov = opts.providers ?? [new FakeProvider('fake', script, () => queueMicrotask(() => ctrl.stop()), true, opts.partials)];
   ctrl = new DriveController(() => cfg, prov, deps);
@@ -153,9 +154,37 @@ describe('DriveController: switch ON, talk, keep listening', () => {
     s.ctrl.stop();
   });
 
-  it('wake phrase required: chatter is ignored on the device', async () => {
-    const { ctrl, calls } = setup(['random chatter', 'hey drive safe shivajinagar chalo'], { wakeRequired: true });
+  it('"Orion" required: chatter, Orion Mall and a bare "हाँ" are ignored; the name and SOS words go through', async () => {
+    let clock = 0;
+    const { ctrl, calls } = setup(
+      ['random chatter', 'Orion Mall chalo', 'Orion, shivajinagar chalo', 'हाँ', 'bachao', 'O Ryan cancel karo'],
+      { wakeRequired: true }, { now: () => (clock += 10_000) }); // every check is long after the last one
     await ctrl.start();
+    expect(calls.map((c) => c.event ?? c.text)).toEqual(['start', 'shivajinagar chalo', 'bachao', 'cancel karo']);
+  });
+
+  it('"Orion" + yes / no: "Orion ok", "Orion ji", "Orion हाँ" answer the question; a bare "na" is ignored', async () => {
+    let clock = 0;
+    const { ctrl, calls } = setup(['Orion, shivajinagar chalo', 'Orion ok', 'Orion, shivajinagar chalo', 'Orion ji',
+      'Orion, shivajinagar chalo', 'ओरियन हाँ', 'Orion, shivajinagar chalo', 'na'], { wakeRequired: true },
+    { now: () => (clock += 10_000) });
+    await ctrl.start();
+    expect(calls.map((c) => c.event ?? c.text)).toEqual(['start', 'shivajinagar chalo', 'ok', 'shivajinagar chalo', 'ji',
+      'shivajinagar chalo', 'हाँ', 'shivajinagar chalo']);
+  });
+
+  it('"Orion" required: right after switching ON a command without the name is ignored too', async () => {
+    const { ctrl, calls } = setup(['shivajinagar chalo'], { wakeRequired: true }, { now: () => 1000 });
+    await ctrl.start();
+    expect(calls.map((c) => c.event ?? c.text)).toEqual(['start']);
+  });
+
+  it('"Orion" alone: DriveSafe answers and listens for the request', async () => {
+    let clock = 0;
+    const { ctrl, calls, spoken } = setup(['ಓರಿಯನ್', 'shivajinagar chalo'], { wakeRequired: true },
+      { now: () => (clock += 1000) });
+    await ctrl.start();
+    expect(spoken).toContain('जी?');
     expect(calls.map((c) => c.event ?? c.text)).toEqual(['start', 'shivajinagar chalo']);
   });
 

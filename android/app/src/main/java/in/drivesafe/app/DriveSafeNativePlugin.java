@@ -96,12 +96,48 @@ public class DriveSafeNativePlugin extends Plugin {
         if (p != null) p.notifyListeners(event, new JSObject());
     }
 
+    /** An event with words, e.g. "islandText": what Wispr Flow typed into the island's box. */
+    static void emitText(String event, String text) {
+        DriveSafeNativePlugin p = instance;
+        if (p == null) return;
+        JSObject o = new JSObject();
+        o.put("text", text);
+        p.notifyListeners(event, o);
+    }
+
     /** Android back: the app's screens decide (setup = previous step, a card = close it). false = nobody listens. */
     static boolean backToJs() {
         DriveSafeNativePlugin p = instance;
         if (p == null || !p.hasListeners("backButton")) return false;
         p.notifyListeners("backButton", new JSObject());
         return true;
+    }
+
+    /** The rider's language (hi / mr / en): the phone's own SOS voice, SMS and notification follow it. */
+    @PluginMethod
+    public void setLang(PluginCall call) {
+        Sos.setLang(getContext(), call.getString("lang", "hi"));
+        call.resolve();
+    }
+
+    /** The Exit button: DriveSafe stops listening, the floating orb goes, and the app closes. */
+    @PluginMethod
+    public void exitApp(PluginCall call) {
+        IslandService.requestStop();
+        call.resolve();
+        getActivity().runOnUiThread(() -> getActivity().finishAndRemoveTask());
+    }
+
+    /** Opens Android's Bluetooth settings (apps may not switch Bluetooth on / off themselves since Android 13). */
+    @PluginMethod
+    public void openBluetoothSettings(PluginCall call) {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getActivity().startActivity(i);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("unavailable");
+        }
     }
 
     /** back on the home screen: go to the background like the home button (DriveSafe keeps listening while ON) */
@@ -500,6 +536,24 @@ public class DriveSafeNativePlugin extends Plugin {
 
     /* ======================= hand-off ======================= */
 
+    /** Is "change route by voice" (MapsRouteHelper) turned on in Settings → Accessibility? */
+    @PluginMethod
+    public void mapsHelperState(PluginCall call) {
+        String on = android.provider.Settings.Secure.getString(getContext().getContentResolver(),
+            android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        JSObject r = new JSObject();
+        r.put("enabled", on != null && on.contains(getContext().getPackageName() + "/") && on.contains("MapsRouteHelper"));
+        call.resolve(r);
+    }
+
+    /** Opens Settings → Accessibility, where the rider turns on "DriveSafe · change route by voice" once. */
+    @PluginMethod
+    public void openMapsHelperSettings(PluginCall call) {
+        Intent i = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+        call.resolve();
+    }
+
     @PluginMethod
     public void openUrl(PluginCall call) {
         String url = call.getString("url", "");
@@ -512,7 +566,10 @@ public class DriveSafeNativePlugin extends Plugin {
         Context ctx = getContext();
         try {
             Intent i = new Intent(url.startsWith("tel:") ? Intent.ACTION_DIAL : Intent.ACTION_VIEW, Uri.parse(url));
-            if (url.startsWith("google.navigation:")) i.setPackage("com.google.android.apps.maps");
+            if (url.startsWith("google.navigation:")) {
+                i.setPackage("com.google.android.apps.maps");
+                MapsRouteHelper.routeStarted(); // a new route: Maps may ask "Exit navigation?" (pressed Yes for the rider)
+            }
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
             return true;
@@ -716,6 +773,7 @@ public class DriveSafeNativePlugin extends Plugin {
         Context ctx = getContext();
         try {
             Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage("com.google.android.apps.maps");
+            if (uri.startsWith("google.navigation:")) MapsRouteHelper.routeStarted();
             ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             return true;
         } catch (ActivityNotFoundException e) {
@@ -976,6 +1034,39 @@ public class DriveSafeNativePlugin extends Plugin {
     public void islandVisible(PluginCall call) {
         boolean visible = Boolean.TRUE.equals(call.getBoolean("visible", false));
         IslandService.setVisible(visible && overlayAllowed());
+        call.resolve();
+    }
+
+    /** The app's theme: the floating card and Wispr box are dark at night too. */
+    @PluginMethod
+    public void islandTheme(PluginCall call) {
+        boolean dark = Boolean.TRUE.equals(call.getBoolean("dark", false));
+        IslandService.setDark(dark);
+        // the status bar and the gesture bar take the colours of the Orion sky at the top and bottom of the screen
+        // (night: AN-*, bright: AB-*), with dark or light icons to match
+        android.app.Activity a = getActivity();
+        if (a != null) a.runOnUiThread(() -> {
+            android.view.Window w = a.getWindow();
+            int top = android.graphics.Color.parseColor(dark ? "#121641" : "#E3E5FF");
+            int bottom = android.graphics.Color.parseColor(dark ? "#08111F" : "#FFF5EA");
+            // Capacitor draws edge to edge and pads the window: the bars show the window's own background, so that
+            // background is the sky (top colour under the status bar, bottom colour under the gesture bar)
+            w.getDecorView().setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[] { top, bottom }));
+            w.setStatusBarColor(android.graphics.Color.TRANSPARENT);
+            w.setNavigationBarColor(android.graphics.Color.TRANSPARENT);
+            androidx.core.view.WindowInsetsControllerCompat c = androidx.core.view.WindowCompat.getInsetsController(w, w.getDecorView());
+            c.setAppearanceLightStatusBars(!dark);
+            c.setAppearanceLightNavigationBars(!dark);
+        });
+        call.resolve();
+    }
+
+    /** Wispr mode: show the text box on the island (Wispr Flow types into it while DriveSafe is in the background). */
+    @PluginMethod
+    public void islandWispr(PluginCall call) {
+        IslandService.setWispr(Boolean.TRUE.equals(call.getBoolean("enabled", false)), call.getString("hint", ""),
+            call.getString("send", ""), call.getString("help", ""));
         call.resolve();
     }
 

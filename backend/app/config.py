@@ -38,6 +38,9 @@ class Settings:
     # keys (server only, never sent to the browser or the APK)
     sarvam_api_key: str = ""
     groq_api_key: str = ""
+    # Wispr Flow (https://api-docs.wisprflow.ai): speech-to-text when the rider turns "Wispr Flow" on. Optional:
+    # the Flow API is by approval only (enterprise@wisprflow.ai); without a key the app uses the Wispr Flow keyboard.
+    wispr_api_key: str = ""
 
     # which engines, in which order
     stt_order: tuple[str, ...] = ("sarvam", "groq")
@@ -56,6 +59,7 @@ class Settings:
         "sarvam_tts_chars": 3000,
         "groq_stt_calls": 1500,
         "groq_llm_calls": 800,
+        "wispr_stt_calls": 300,
     })
 
     data_dir: Path = Path("data")
@@ -71,6 +75,7 @@ class Settings:
         return cls(
             sarvam_api_key=_key("SARVAM_API_KEY"),
             groq_api_key=_key("GROQ_API_KEY"),
+            wispr_api_key=_key("WISPR_API_KEY"),
             stt_order=_list("STT_ORDER", "sarvam,groq"),
             tts_provider=_str("TTS_PROVIDER", "sarvam").lower(),
             nlu_llm=_bool("NLU_LLM_FALLBACK", True),
@@ -79,6 +84,7 @@ class Settings:
                 "sarvam_tts_chars": _int("LIMIT_SARVAM_TTS_CHARS_PER_DAY", 3000),
                 "groq_stt_calls": _int("LIMIT_GROQ_STT_CALLS_PER_DAY", 1500),
                 "groq_llm_calls": _int("LIMIT_GROQ_LLM_CALLS_PER_DAY", 800),
+                "wispr_stt_calls": _int("LIMIT_WISPR_STT_CALLS_PER_DAY", 300),
             },
             data_dir=Path(_str("DATA_DIR", str(base / "data"))),
             static_dir=Path(_str("STATIC_DIR", str(base.parent / "dist"))),
@@ -95,3 +101,7 @@ class Settings:
     @property
     def groq_ready(self) -> bool:
         return bool(self.groq_api_key)
+
+    @property
+    def wispr_ready(self) -> bool:
+        return bool(self.wispr_api_key)

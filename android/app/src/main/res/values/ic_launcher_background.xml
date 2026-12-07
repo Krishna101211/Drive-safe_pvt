@@ -2,4 +2,6 @@
 <resources>
     <color name="ic_launcher_background">#FBF7F0</color>
     <color name="ds_ivory">#FBF7F0</color>
+    <!-- the Orion bright sky (design AB-*): the splash before the first screen -->
+    <color name="ds_dawn">#F3F2FF</color>
 </resources>

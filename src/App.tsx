@@ -16,7 +16,8 @@ const Gallery = lazy(() => import('./app/Gallery'));
 export default function App() {
   const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
   if (!isNative() && q.has('gallery')) {
-    return <Suspense fallback={null}><Gallery name={q.get('gallery') ?? 'off'} theme={q.get('theme') === 'dark' ? 'dark' : 'light'} width={Number(q.get('w')) || undefined} /></Suspense>;
+    return <Suspense fallback={null}><Gallery name={q.get('gallery') ?? 'off'} theme={q.get('theme') === 'dark' ? 'dark' : 'light'} width={Number(q.get('w')) || undefined}
+      lang={['en', 'mr', 'kn'].includes(q.get('lang') ?? '') ? q.get('lang') as 'en' | 'mr' | 'kn' : 'hi'} /></Suspense>;
   }
   // ?app: the Android app's own screens in a browser (setup with the real backend; phone features do nothing)
   return isNative() || q.has('app') ? <Suspense fallback={null}><AppRoot /></Suspense> : <Website />;

@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { getConfig, pickApiBase } from '../api/client';
 import { brainWithContacts, preloadContacts } from './contacts';
 import { DriveController, type DriveConfig } from '../core/driveController';
-import type { Contact, ServerConfig } from '../core/types';
+import type { Contact, ServerConfig, SettingsChange, TurnRequest, TurnResponse } from '../core/types';
 import { toProfile, type Settings } from '../data/settings';
 import { openAction } from '../platform/android';
 import { NativeCloudSpeechProvider } from '../speech/NativeCloudSpeechProvider';
 import { DriveSafeNative, isNative, type HeadsetState } from '../native/DriveSafeNative';
 import { NativeSpeechProvider } from '../speech/NativeSpeechProvider';
+import { WisprTextProvider } from '../speech/WisprTextProvider';
 import { syncEmergencyContacts, withSafety } from './safety';
 import { createAppSpeaker } from './voice';
 import type { CallInfo } from '../core/types';
@@ -28,7 +29,22 @@ async function readLastCall(): Promise<CallInfo | null> {
  *   actions:        android_uri in Google Maps; after हाँ, auto call / SMS (guide 4.3, 4.6)
  *   safety:         spoken SOS, the crash check after a hard fall, emergency contacts added by voice (src/app/safety.ts)
  */
-export function useAppDrive(settings: Settings, onEmergencyContacts: (list: Contact[]) => void) {
+/** How the Wispr Flow switch works right now: off, through our server's Wispr key (hands-free), or the Wispr box
+ * (Wispr Flow types into DriveSafe; used when the server has no Wispr key). */
+export type WisprMode = 'off' | 'api' | 'keyboard';
+
+/** Settings the rider changed by voice ("मराठीत बोल", "dark mode") come back in profile_update.settings. */
+function withSettings(brain: (r: TurnRequest) => Promise<TurnResponse>, onSettings: (c: SettingsChange) => void) {
+  return async (req: TurnRequest) => {
+    const res = await brain(req);
+    const change = res.profile_update?.settings;
+    if (change) onSettings(change);
+    return res;
+  };
+}
+
+export function useAppDrive(settings: Settings, onEmergencyContacts: (list: Contact[]) => void,
+  onSettings: (c: SettingsChange) => void = () => undefined) {
   const [server, setServer] = useState<ServerConfig | null>(null);
   const [checked, setChecked] = useState(false);
   const [background, setBackground] = useState(false);
@@ -52,11 +68,18 @@ export function useAppDrive(settings: Settings, onEmergencyContacts: (list: Cont
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const cfgRef = useRef<DriveConfig | null>(null);
-  cfgRef.current = { lang: settings.lang, profile: toProfile(settings), threshold: settings.threshold, wakeRequired: settings.wakeRequired };
+  // the language picked after ON is locked: no auto-detect, no flipping in road noise ("मराठीत बोल" changes it)
+  // "Orion" first (☰ menu): only sentences with the name count; SOS words and answers to DriveSafe always do
+  cfgRef.current = { lang: settings.lang, profile: toProfile(settings), threshold: settings.threshold,
+    wakeRequired: true, lockLang: true }; // "Orion" first, always (no switch)
   const voiceRef = useRef(cloudVoice);
   voiceRef.current = cloudVoice;
   const saveEmergency = useRef(onEmergencyContacts);
   saveEmergency.current = onEmergencyContacts;
+  const saveSettings = useRef(onSettings);
+  saveSettings.current = onSettings;
+  const wisprText = useMemo(() => new WisprTextProvider(), []);
+  const wisprMode: WisprMode = !settings.wispr ? 'off' : server?.stt.wispr && !settings.freeOnly ? 'api' : 'keyboard';
 
   // Voice: Sarvam, played by the phone (src/app/voice.ts). Phone TTS fallback: VOICE.deviceVoiceFallback (off).
   const speaker = useMemo(() => createAppSpeaker(() => voiceRef.current), []);
@@ -65,7 +88,7 @@ export function useAppDrive(settings: Settings, onEmergencyContacts: (list: Cont
     () => new DriveController(() => cfgRef.current!, [new NativeSpeechProvider()], {
       // the backend decides everything; "android" = it may mark a confirmed call / SMS as auto: true
       // platform "android" + the rider's contacts (asked the first time a call / message is asked), then the safety wiring
-      brain: withSafety(brainWithContacts, (list) => saveEmergency.current(list)),
+      brain: withSettings(withSafety(brainWithContacts, (list) => saveEmergency.current(list)), (c) => saveSettings.current(c)),
       speak: speaker.speak,
       readCalls: readLastCall,
       cancelSpeech: speaker.cancel,
@@ -80,13 +103,24 @@ export function useAppDrive(settings: Settings, onEmergencyContacts: (list: Cont
   // through its foreground service (the web recorder and the Google recogniser both stop when the app is hidden).
   const applyProviders = useCallback((bg: boolean) => {
     setBackground(bg);
+    // Wispr box: Wispr Flow types into DriveSafe, so DriveSafe's own mic stays off: on the home screen into the
+    // Wispr box, over Maps into the box on the floating island. DriveSafe takes words only from Wispr Flow.
+    if (wisprMode === 'keyboard') { ctrl.setProviders([wisprText]); return; }
+    const engine = wisprMode === 'api' ? 'wispr' as const : undefined;
     ctrl.setProviders(cloudStt
       // no hint words: sending the city ("Pune") made Sarvam hear "Pune" in background noise
       ? [new NativeCloudSpeechProvider(() => [], () => settingsRef.current.city || null,
-          (a) => setNoisy(a.noisy && a.route === 'phone')), new NativeSpeechProvider()]
+          (a) => setNoisy(a.noisy && a.route === 'phone'), () => ({ lock: true, engine })), new NativeSpeechProvider()]
       : [new NativeSpeechProvider()]);
-  }, [ctrl, cloudStt]);
-  useEffect(() => applyProviders(background), [applyProviders]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ctrl, cloudStt, wisprMode, wisprText]);
+  useEffect(() => {
+    applyProviders(background);
+    // a switch of engine mid-ride: stop the one that is listening now, the loop starts the new one
+    if (ctrl.getSnapshot().state === 'listening') ctrl.restartListening();
+  }, [applyProviders]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the phone's own SOS voice, SOS SMS and notification speak the rider's language too
+  useEffect(() => { if (isNative()) void DriveSafeNative.setLang({ lang: settings.lang }).catch(() => undefined); }, [settings.lang]);
 
   useEffect(() => () => {
     ctrl.stop(); // leaving the screen releases the microphone...
@@ -144,5 +178,5 @@ export function useAppDrive(settings: Settings, onEmergencyContacts: (list: Cont
     return () => { subs.forEach((p) => void p.then((h) => h.remove()).catch(() => undefined)); };
   }, [ctrl]);
 
-  return { ctrl, snap, server, serverChecked: checked, cloudStt, cloudVoice, applyProviders, headset, noisy };
+  return { ctrl, snap, server, serverChecked: checked, cloudStt, cloudVoice, applyProviders, headset, noisy, wisprText, wisprMode };
 }

@@ -94,7 +94,7 @@ def config(request: Request) -> dict:
         "release": s.release,
         "features": features_for(s.release),
         "languages": list(LANGS),
-        "stt": {"order": svc.speech.stt_engines(), "sarvam": s.sarvam_ready, "groq": s.groq_ready},
+        "stt": {"order": svc.speech.stt_engines(), "sarvam": s.sarvam_ready, "groq": s.groq_ready, "wispr": s.wispr_ready},
         "tts": {"sarvam": svc.speech.tts_ready()},
         "nlu_llm": svc.llm.enabled,
         "budget": svc.usage.snapshot(),
@@ -111,7 +111,8 @@ async def turn(request: Request, req: TurnRequest) -> TurnResponse:
 
 @router.post("/v1/transcribe", response_model=TranscribeResponse)
 async def transcribe(request: Request, audio: UploadFile = File(...), lang: str = Form("hi"),
-                     keyterms: str | None = Form(None), city: str | None = Form(None)):
+                     keyterms: str | None = Form(None), city: str | None = Form(None), lock: bool = Form(False),
+                     engine: str | None = Form(None)):
     """16 kHz mono WAV (0.3-15 s) -> text. Sarvam first, then Groq. 501/503 = use the device's free engine.
     Silence / steady noise -> 422 before any paid call. With `city`, its localities help and mis-heard ones are fixed."""
     _limit(request, "stt", 20)
@@ -120,8 +121,9 @@ async def transcribe(request: Request, audio: UploadFile = File(...), lang: str 
     try:
         # Only the words the client sends are hints. The city is NOT turned into hints here: in road noise Sarvam
         # "heard" the hinted city. It is used only to fix mis-heard place names afterwards.
+        # lock: the language the rider picked after ON; engine "wispr": the rider's Wispr Flow switch is on
         r = await _svc(request).speech.transcribe(data, audio.content_type or "audio/wav", lang if lang in LANGS else "hi",
-                                                  _keyterms(keyterms))
+                                                  _keyterms(keyterms), lock=lock, prefer=engine if engine == "wispr" else None)
     except NoSpeech as e:
         raise _no_speech(e)
     except Unavailable as e:
@@ -142,7 +144,7 @@ async def voice_turn(request: Request, audio: UploadFile = File(...), request_js
     data = await _read_audio(audio)
     try:
         r = await _svc(request).speech.transcribe(data, audio.content_type or "audio/wav", req.lang,
-                                                  vocab.keyterms(req.profile))
+                                                  vocab.keyterms(req.profile), lock=req.lock_lang)
     except NoSpeech as e:
         raise _no_speech(e)
     except Unavailable as e:

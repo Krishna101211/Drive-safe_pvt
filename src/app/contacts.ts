@@ -38,14 +38,16 @@ export function preloadContacts(): void {
 /* ---- the person the rider names may not be in the first 200 contacts (favourites, then A-Z) ---- */
 
 // Devanagari -> rough English letters, enough to search a contact saved as "Vishal" from "विशाल"
-const V: Record<string, string> = { 'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ऑ': 'o' };
-const M: Record<string, string> = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ृ': 'ri' };
+const V: Record<string, string> = { 'अ': 'a', 'आ': 'a', 'इ': 'i', 'ई': 'i', 'उ': 'u', 'ऊ': 'u', 'ए': 'e', 'ऐ': 'ai', 'ओ': 'o', 'औ': 'au', 'ऑ': 'o', 'ऎ': 'e', 'ऒ': 'o' };
+const M: Record<string, string> = { 'ा': 'a', 'ि': 'i', 'ी': 'i', 'ु': 'u', 'ू': 'u', 'े': 'e', 'ै': 'ai', 'ो': 'o', 'ौ': 'au', 'ॉ': 'o', 'ृ': 'ri', 'ॆ': 'e', 'ॊ': 'o' };
 const C: Record<string, string> = { 'क': 'k', 'ख': 'kh', 'ग': 'g', 'घ': 'gh', 'च': 'ch', 'छ': 'chh', 'ज': 'j', 'झ': 'jh', 'ट': 't', 'ठ': 'th',
   'ड': 'd', 'ढ': 'dh', 'ण': 'n', 'त': 't', 'थ': 'th', 'द': 'd', 'ध': 'dh', 'न': 'n', 'प': 'p', 'फ': 'ph', 'ब': 'b', 'भ': 'bh', 'म': 'm',
   'य': 'y', 'र': 'r', 'ल': 'l', 'ळ': 'l', 'व': 'v', 'श': 'sh', 'ष': 'sh', 'स': 's', 'ह': 'h', 'क़': 'q', 'ज़': 'z', 'फ़': 'f' };
 export function toLatin(word: string): string {
   let out = '';
-  const ch = Array.from(word.normalize('NFC').replace(/\u093C/g, ''));
+  // Kannada sits at the same places in Unicode as Devanagari (old ISCII layout): "ರಾಹುಲ್" -> "राहुल" by a fixed shift
+  const dev = word.normalize('NFC').replace(/[\u0C80-\u0CFF]/g, (k) => String.fromCharCode(k.charCodeAt(0) - 0x380));
+  const ch = Array.from(dev.replace(/\u093C/g, '').replace(/[\u200C\u200D]/g, ''));
   for (let i = 0; i < ch.length; i++) {
     const c = ch[i];
     if (C[c]) {
@@ -61,7 +63,8 @@ export function toLatin(word: string): string {
 const NOT_A_NAME = new Set(['call', 'phone', 'karo', 'kar', 'lagao', 'lav', 'ko', 'la', 'message', 'bhejo', 'bolo', 'sang', 'pathav',
   'kholo', 'sir', 'ji', 'bhai', 'bhaiya', 'dada', 'tai', 'please', 'emergency', 'contact', 'banao', 'banav', 'aur', 'and', 'the', 'to',
   'कॉल', 'काल', 'फोन', 'फ़ोन', 'करो', 'कर', 'करा', 'लगाओ', 'लाव', 'लावा', 'को', 'ला', 'मैसेज', 'मेसेज', 'भेजो', 'बोलो', 'सांग', 'सांगा',
-  'पाठव', 'सर', 'जी', 'भाई', 'भैया', 'दादा', 'ताई', 'इमरजेंसी', 'इमर्जन्सी', 'कॉन्टैक्ट', 'कॉन्टॅक्ट', 'बनाओ', 'बनव', 'और', 'आणि', 'मुझे', 'मला']);
+  'पाठव', 'सर', 'जी', 'भाई', 'भैया', 'दादा', 'ताई', 'इमरजेंसी', 'इमर्जन्सी', 'कॉन्टैक्ट', 'कॉन्टॅक्ट', 'बनाओ', 'बनव', 'और', 'आणि', 'मुझे', 'मला',
+  'ಕಾಲ್', 'ಫೋನ್', 'ಮಾಡು', 'ಮಾಡಿ', 'ಮೆಸೇಜ್', 'ಕಳಿಸು', 'ಸರ್', 'ಅಣ್ಣ', 'ಅಕ್ಕ', 'ಎಮರ್ಜೆನ್ಸಿ', 'ಕಾಂಟ್ಯಾಕ್ಟ್', 'ಮತ್ತು', 'ನನಗೆ']);
 
 /** Up to 4 short search keys from what the rider said: "विशाल सरला फोन लाव" -> ["vis"]. */
 export function nameKeys(text: string): string[] {
@@ -70,8 +73,9 @@ export function nameKeys(text: string): string[] {
     let w = raw.trim();
     if (!w || NOT_A_NAME.has(w.toLowerCase())) continue;
     w = w.replace(/(ला|ना|ले|को|कडे|चा|ची|चे|ने)$/u, '');           // "विशालला" -> "विशाल"
+    w = w.replace(/(ಅವರಿಗೆ|ರಿಗೆ|ನಿಗೆ|ಗೆ|ಕ್ಕೆ)$/u, '');                // "ರಾಹುಲ್ಗೆ" -> "ರಾಹುಲ್"
     if (!w || NOT_A_NAME.has(w.toLowerCase())) continue;            // "सरला" -> "सर" (sir): not a name either
-    const latin = /[\u0900-\u097F]/.test(w) ? toLatin(w) : w.toLowerCase().replace(/[^a-z]/g, '');
+    const latin = /[\u0900-\u097F\u0C80-\u0CFF]/.test(w) ? toLatin(w) : w.toLowerCase().replace(/[^a-z]/g, '');
     if (latin.length < 3 || NOT_A_NAME.has(latin)) continue;
     const k = latin.slice(0, 3);
     if (!keys.includes(k)) keys.push(k);

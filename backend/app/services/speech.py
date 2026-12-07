@@ -6,10 +6,10 @@ import struct
 import time
 
 from ..config import Settings
-from ..languages import WHISPER_PROMPTS, codes
+from ..languages import WHISPER_PROMPTS, codes, locked_codes
 from ..nlu.text import normalize
 from .audio import analyze
-from .providers import GroqClient, ProviderError, SarvamClient, SttResult
+from .providers import GroqClient, ProviderError, SarvamClient, SttResult, WisprClient
 from .store import Caches, Events, Usage, sha
 
 MIN_SECONDS, MAX_SECONDS, MAX_BYTES = 0.3, 15.0, 1_500_000
@@ -48,18 +48,26 @@ def wav_seconds(audio: bytes) -> float | None:
 
 class SpeechService:
     def __init__(self, settings: Settings, sarvam: SarvamClient | None, groq: GroqClient | None,
-                 usage: Usage, caches: Caches, events: Events):
-        self.s, self.sarvam, self.groq = settings, sarvam, groq
+                 usage: Usage, caches: Caches, events: Events, wispr: WisprClient | None = None):
+        self.s, self.sarvam, self.groq, self.wispr = settings, sarvam, groq, wispr
         self.usage, self.caches, self.events = usage, caches, events
         self._inflight: dict[str, asyncio.Future[bytes]] = {}
 
     # ---------- speech -> text ----------
-    def stt_engines(self) -> list[str]:
-        ready = {"sarvam": self.sarvam is not None, "groq": self.groq is not None}
-        return [name for name in self.s.stt_order if ready.get(name)]
+    def stt_engines(self, prefer: str | None = None) -> list[str]:
+        """Engines to try, in order. prefer="wispr" (the rider's Wispr Flow switch) puts Wispr Flow first; the
+        others stay behind it, so a Wispr hiccup never leaves the rider unheard."""
+        ready = {"sarvam": self.sarvam is not None, "groq": self.groq is not None, "wispr": self.wispr is not None}
+        order = list(self.s.stt_order)
+        if prefer and prefer in ready:
+            order = [prefer] + [n for n in order if n != prefer]
+        return [name for name in order if ready.get(name)]
 
-    async def transcribe(self, audio: bytes, content_type: str, lang: str, keyterms: list[str]) -> SttResult:
-        engines = self.stt_engines()
+    async def transcribe(self, audio: bytes, content_type: str, lang: str, keyterms: list[str], *,
+                         lock: bool = False, prefer: str | None = None) -> SttResult:
+        """lock = the rider's language is fixed for this ride: every engine is told it (no auto-detect, so road noise
+        can't flip the language). Unlocked: auto-detect, as before (the website)."""
+        engines = self.stt_engines(prefer)
         if not engines:
             raise Unavailable("key_not_set", [])
         noisy, short = False, False
@@ -70,14 +78,16 @@ class SpeechService:
                     self.events.log("stt", lang=lang, provider="gate", outcome=f"gated_{stats.reject_reason}")
                     raise NoSpeech(stats.reject_reason or "no_voice")
                 noisy, short = stats.noisy, stats.voice_ms < 400
-        c, tried = codes(lang), []
+        c, tried = (locked_codes(lang) if lock else codes(lang)), []
         for name in engines:
             if not self.usage.try_consume(f"{name}_stt_calls"):
                 tried.append(f"{name}:budget")
                 continue
             t0 = time.perf_counter()
             try:
-                if name == "sarvam":
+                if name == "wispr":
+                    res = await self.wispr.transcribe(audio, c["wispr"], keyterms)  # type: ignore[union-attr]
+                elif name == "sarvam":
                     res = await self.sarvam.transcribe(audio, content_type, c["sarvam"], c["sarvam_mode"], keyterms)  # type: ignore[union-attr]
                 else:
                     prompt = WHISPER_PROMPTS.get(lang, "") + (" " + ", ".join(keyterms) if keyterms else "")

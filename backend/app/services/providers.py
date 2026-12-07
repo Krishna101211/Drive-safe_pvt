@@ -5,6 +5,8 @@ Verified against the official docs on 27 Nov 2026:
   Sarvam TTS  POST https://api.sarvam.ai/text-to-speech      (json; bulbul:v4-flash; base64 WAV in "audios")
   Groq STT    POST https://api.groq.com/openai/v1/audio/transcriptions  (whisper-large-v3-turbo)
   Groq LLM    POST https://api.groq.com/openai/v1/chat/completions      (openai/gpt-oss-20b, JSON mode)
+Checked against api-docs.wisprflow.ai on 7 Dec 2026:
+  Wispr Flow  POST https://platform-api.wisprflow.ai/api/v1/dash/api     (json; base64 16 kHz PCM WAV in "audio")
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from ..nlu.rules import is_hallucination
 
 SARVAM = "https://api.sarvam.ai"
 GROQ = "https://api.groq.com/openai/v1"
+WISPR = "https://platform-api.wisprflow.ai/api/v1/dash"
 
 
 class ProviderError(Exception):
@@ -142,3 +145,32 @@ class GroqClient:
             return json.loads(r.json()["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError, json.JSONDecodeError) as e:
             raise ProviderError(self.name, "bad_json", r.status_code) from e
+
+
+class WisprClient:
+    """Wispr Flow speech-to-text (REST). The rider's 16 kHz WAV goes as base64; `language` with one code forces it,
+    none = Flow detects the language. Names the rider may say go in `dictionary_context`."""
+    name = "wispr"
+
+    def __init__(self, key: str, http: httpx.AsyncClient):
+        self.key, self.http = key, http
+
+    async def transcribe(self, audio: bytes, language: str | None, dictionary: list[str]) -> SttResult:
+        context: dict = {"app": {"name": "DriveSafe", "type": "other"}}
+        if dictionary:
+            context["dictionary_context"] = [d[:64] for d in dictionary[:50]]
+        payload: dict = {"audio": base64.b64encode(audio).decode("ascii"), "context": context,
+                         # older servers still validate "properties"; newer ones ignore it when "context" is sent
+                         "properties": {"language": language or "en"}}
+        if language:
+            payload["language"] = [language]
+        try:
+            r = await self.http.post(f"{WISPR}/api", headers={"Authorization": f"Bearer {self.key}"}, json=payload,
+                                     timeout=15)
+        except httpx.HTTPError as e:
+            raise ProviderError(self.name, "network") from e
+        _raise_for(self.name, r)
+        body = r.json()
+        text = (body.get("text") or "").strip()
+        return SttResult(text="" if is_hallucination(text) else text, provider=self.name,
+                         language=body.get("detected_language"))

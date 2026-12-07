@@ -3,7 +3,7 @@
   "appName": "DriveSafe",
   "webDir": "dist",
   "android": {
-    "backgroundColor": "#FBF7F0",
+    "backgroundColor": "#F3F2FF",
     "allowMixedContent": true
   }
 }

@@ -147,8 +147,23 @@ DISPLAY = ["show", "show me", "the route", "route to", "towards", "toward", "ki 
            "dikha", "dikha do", "दिखा", "दिखा दो", "raste mein", "raste me", "on the way", "रास्ते में", "beech mein",
            "बीच में", "ruk", "rukna", "रुकना"]
 
-WAKE = ["hey drive safe", "hey drivesafe", "hi drive safe", "हे ड्राइव सेफ", "हे ड्राइवसेफ", "हे ड्राईव सेफ",
-        "हे ड्राइव सेव", "hey drive save"]
+# The assistant's name: "Orion, Aai ko call karo". Every way speech-to-text writes it in Latin, Devanagari and Kannada
+# letters ("O Ryan", "ओरायन", "ಓರಿಯನ್"), longest first in use. "Orion Mall" (Bengaluru) is a PLACE: see rules.strip_wake.
+ORION = ["orion", "oriyan", "oriyon", "orian", "orien", "oreon", "orean", "oraiyan", "orayan", "o ryan", "oh ryan", "o rion", "o rayan",
+         "ऑरियन", "ऑरायन", "ಆರಿಯನ್",
+         "orions", "ओरायन", "ओरियन", "ओरिओन", "ओरीयन", "ओरिअन", "ओरियॉन", "ओरायॅन", "ओरीऑन", "ओ रायन", "ओ रियन",
+         "ओरॉयन", "ओराईन", "ಓರಿಯನ್", "ಒರಿಯನ್", "ಓರಾಯನ್", "ಒರಾಯನ್", "ಓರಿಯಾನ್", "ಓರಿಯೋನ್", "ಓ ರಾಯನ್", "ಓರಾಯ್ನ್"]
+WAKE = [f"{pre} {o}" for pre in ("hey", "hi", "ok", "okay", "हे", "हाय", "ओके", "ಹೇ", "ಹಾಯ್", "ಓಕೆ") for o in ORION] + ORION + [
+    "hey drive safe", "hey drivesafe", "hi drive safe", "हे ड्राइव सेफ", "हे ड्राइवसेफ", "हे ड्राईव सेफ", "हे ड्राइव सेव",
+    "hey drive save"]
+# right after the name these make it a place: "Orion Mall", "Orion Avenue", "ओरायन मॉलला", "ಓರಿಯನ್ ಮಾಲ್‌ಗೆ" (a word that
+# STARTS with mall / मॉल / ಮಾಲ್, so Marathi and Kannada endings still count); before it: "Brigade Orion"
+ORION_PLACE_NEXT = ["avenue", "east", "एवेन्यू", "ಅವೆನ್ಯೂ"]
+ORION_PLACE_NEXT_START = ["mall", "maal", "मॉल", "माल", "मोल", "ಮಾಲ್", "ಮಾಲ"]
+ORION_PLACE_BEFORE = ["brigade", "ब्रिगेड", "ಬ್ರಿಗೇಡ್"]
+# said around the name, never a command: "arre Orion suno", "Orion ji", "ಓರಿಯನ್ ಗುರು"
+WAKE_FILLERS = ["ji", "jee", "जी", "bhai", "भाई", "please", "plz", "sun", "suno", "सुन", "सुनो", "arre", "are", "अरे", "ऐ", "oye",
+                "ओए", "yaar", "यार", "hey", "हे", "ಹೇ", "ok", "okay", "ओके", "ಗುರು", "ಅಣ್ಣ", "ಕೇಳು", "ಕೇಳಿ", "ರೀ", "ऐका", "ऐक"]
 
 # Transcripts that speech models invent from noise or silence. Treated as "heard nothing".
 HALLUCINATIONS = {"thank you", "thanks for watching", "thank you for watching", "you", "bye", "subscribe",
@@ -171,7 +186,8 @@ RIDE_APPS = {"uber": ["uber", "उबर"], "ola": ["ola", "ओला"], "rapido
 SOS = ["emergency", "sos", "s o s", "bachao", "bachao mujhe", "mujhe bachao", "help me", "help karo", "madad",
        "madad karo", "meri madad", "accident ho gaya", "accident hua", "mera accident", "gir gaya", "gir gayi",
        "ambulance", "इमरजेंसी", "एमरजेंसी", "आपातकाल", "बचाओ", "मदद", "मदद करो", "हेल्प मी", "हेल्प करो",
-       "एक्सीडेंट हो गया", "एक्सीडेंट हुआ", "गिर गया", "गिर गई", "एम्बुलेंस", "एंबुलेंस"]
+       "एक्सीडेंट हो गया", "एक्सीडेंट हुआ", "गिर गया", "गिर गई", "एम्बुलेंस", "एंबुलेंस",
+       "i need help", "need help", "send help", "call for help", "get help"]
 # "Mummy ko emergency contact banao": names the people SOS calls. Checked BEFORE SOS (it contains "emergency").
 EMERGENCY_CONTACT = ["emergency contact", "emergency contacts", "emergency number", "emergency wala contact",
                      "sos contact", "sos number", "इमरजेंसी कॉन्टैक्ट", "इमरजेंसी कांटेक्ट", "इमरजेंसी कॉन्टेक्ट",
@@ -274,3 +290,68 @@ LAST_CALL_WHO = ["किसने", "किसका", "किसकी", "क�
                  "konacha", "koni", "शेवटचा", "शेवटची", "आखिरी", "last", "लास्ट"]
 CALL_WORDS = ["कॉल", "call", "फोन", "phone", "मिस्ड", "missed", "मिस्ड कॉल"]
 
+
+
+# ---------------- Kannada (kn): Bengaluru riders ----------------
+# Everyday spoken Kannada with the English words riders use (ಕಾಲ್, ಮೆಸೇಜ್, ಮ್ಯಾಪ್), plus Kanglish in Latin letters.
+# Kannada joins endings to places ("ಕೋರಮಂಗಲಕ್ಕೆ", "ಸ್ಟೇಷನ್‌ಗೆ"): rules.strip_kn_ending removes them.
+KN_WORDS: dict[str, list[str]] = {
+    "END": ["ಡ್ರೈವ್ ನಿಲ್ಲಿಸು", "ಬಂದ್ ಮಾಡು", "ಬಂದ್ ಮಾಡಿ"],
+    "CANCEL": ["ಬೇಡ ಬಿಡು", "ಬಿಡು", "ಬಿಡಿ", "ಕ್ಯಾನ್ಸಲ್", "ಕ್ಯಾನ್ಸಲ್ ಮಾಡು", "ನಿಲ್ಲು", "bidu", "beda bidu", "cancel maadu"],
+    "REPEAT": ["ಮತ್ತೆ ಹೇಳು", "ಮತ್ತೆ ಹೇಳಿ", "ಇನ್ನೊಮ್ಮೆ ಹೇಳು", "ಇನ್ನೊಮ್ಮೆ ಹೇಳಿ", "ಏನು ಹೇಳಿದೆ", "ಏನಂದೆ", "matte helu",
+               "innomme helu"],
+    "NAV": ["ಹೋಗಬೇಕು", "ಹೋಗ್ಬೇಕು", "ಹೋಗಬೇಕಿದೆ", "ಹೋಗೋಣ", "ಹೋಗೋಣ ಬಾ", "ಕರೆದುಕೊಂಡು ಹೋಗು", "ಕರ್ಕೊಂಡು ಹೋಗು", "ಕರ್ಕೊಂಡ್ ಹೋಗು",
+            "ದಾರಿ ತೋರಿಸು", "ದಾರಿ ತೋರಿಸಿ", "ಹೋಗು", "ಹೋಗಿ", "ನ್ಯಾವಿಗೇಟ್", "ನ್ಯಾವಿಗೇಟ್ ಮಾಡು", "ದಾರಿ", "ರೂಟ್", "ತಲುಪಿಸು",
+            "ಲೊಕೇಶನ್", "hogbeku", "hogabeku", "hogona", "karkondu hogu", "daari torisu", "hogu"],
+    "CALL": ["ಕಾಲ್ ಮಾಡು", "ಕಾಲ್ ಮಾಡಿ", "ಫೋನ್ ಮಾಡು", "ಫೋನ್ ಮಾಡಿ", "ಕರೆ ಮಾಡು", "ಕರೆ ಮಾಡಿ", "ಕಾಲ್", "ಫೋನ್", "call maadu",
+             "call madu", "call maadi", "phone maadu"],
+    "OPEN": ["ತೆರೆ", "ತೆರೆಯಿರಿ", "ತೆಗಿ", "ಓಪನ್ ಮಾಡು", "ಓಪನ್ ಮಾಡಿ", "ಆನ್ ಮಾಡು", "open maadu"],
+    "CUSTOMER": ["ಕಸ್ಟಮರ್", "ಕಸ್ಟಮರ್ಗೆ", "ಕಸ್ಟಮರ್ ಹತ್ರ", "ಗ್ರಾಹಕ", "ಗ್ರಾಹಕರಿಗೆ", "customerge"],
+    "HOME": ["ಮನೆ", "ಮನೆಗೆ", "ನಮ್ಮ ಮನೆಗೆ", "ನನ್ನ ಮನೆಗೆ", "mane", "manege"],
+    "FILLERS": ["ನನಗೆ", "ನಂಗೆ", "ಗೆ", "ಕ್ಕೆ", "ಅಲ್ಲಿಗೆ", "ಸ್ವಲ್ಪ", "ಬೇಗ", "ಪ್ಲೀಸ್", "ಈಗ", "ಅಣ್ಣ", "ಗುರು", "ಮಗ", "ಸರ್",
+                "ಮೇಡಂ", "ನಮ್ಮ", "ನನ್ನ", "ಕಡೆಗೆ", "ಕಡೆ", "ವರೆಗೆ", "ತನಕ", "ಇದೆ", "ಅಂತ", "ಬಾ", "ಮಾಡು", "ಮಾಡಿ",
+                "nange", "swalpa", "bega", "guru", "anna", "eega", "kade", "maadu", "maadi"],
+    "YES": ["ಹೌದು", "ಹೂಂ", "ಹೂ", "ಹಾ", "ಹಾಂ", "ಸರಿ", "ಓಕೆ", "ಆಯ್ತು", "ಹೌದು ಮಾಡು", "ಸರಿ ಮಾಡು", "houdu", "haudu",
+            "sari", "aytu", "aaytu", "hoon"],
+    "NO_STRONG": ["ಬೇಡ", "ಬೇಡಾ", "ಇಲ್ಲ", "ಇಲ್ಲಾ", "ಬೇಡ ಬಿಡು", "ತಪ್ಪು", "beda", "illa"],
+    "MAPS": ["ಮ್ಯಾಪ್", "ಮ್ಯಾಪ್ಸ್", "ಗೂಗಲ್ ಮ್ಯಾಪ್", "ಗೂಗಲ್ ಮ್ಯಾಪ್ಸ್", "ನಕ್ಷೆ"],
+    "NEARBY": ["ಹತ್ತಿರ", "ಹತ್ರ", "ಹತ್ತಿರದ", "ಹತ್ರದ", "ಪಕ್ಕದ", "ಪಕ್ಕ", "hattira", "hatra"],
+    "SEARCH": ["ಹುಡುಕು", "ಹುಡುಕಿ", "ಹುಡುಕಿ ಕೊಡು", "hudku", "huduku"],
+    "SHOW": ["ಎಲ್ಲಿದೆ", "ಎಲ್ಲಿ ಇದೆ", "ಎಲ್ಲಿ", "ellide", "elli"],
+    "ETA": ["ಎಷ್ಟು ದೂರ", "ಎಷ್ಟು ಹೊತ್ತು", "ಎಷ್ಟು ಟೈಮ್", "ಎಷ್ಟು ನಿಮಿಷ", "eshtu doora", "eshtu time"],
+    "TRAFFIC": ["ಟ್ರಾಫಿಕ್", "ರಶ್", "ಜಾಮ್"],
+    "CHANGE": ["ದಾರಿ ಬದಲಿಸು", "ಜಾಗ ಬದಲಿಸು", "ಬೇರೆ ಕಡೆ", "ಬೇರೆ ಜಾಗ"],
+    "CONNECTORS": ["ಮತ್ತು", "ಆಮೇಲೆ", "ನಂತರ", "ಮೊದಲು", "matte", "amele"],
+    "VIA": ["ಮೂಲಕ", "ಮಾರ್ಗವಾಗಿ", "mulaka"],
+    "MESSAGE": ["ಮೆಸೇಜ್ ಕಳಿಸು", "ಮೆಸೇಜ್ ಕಳುಹಿಸು", "ಮೆಸೇಜ್ ಮಾಡು", "ಮೆಸೇಜ್ ಮಾಡಿ", "ತಿಳಿಸು", "message kalisu", "message maadu"],
+    "CURRENT_LOCATION": ["ಇಲ್ಲಿಂದ", "ಇಲ್ಲಿಂದಲೇ", "illinda"],
+    "GREETING": ["ನಮಸ್ಕಾರ", "ನಮಸ್ತೆ", "ಹಲೋ"],
+    "ON_THE_WAY": ["ದಾರಿಯಲ್ಲಿ", "ದಾರೀಲಿ", "ದಾರಿ ಮಧ್ಯ"],
+    "AVOID_TOLLS": ["ಟೋಲ್ ಬೇಡ", "ಟೋಲ್ ಇಲ್ಲದ", "toll beda"],
+    "AVOID_HIGHWAYS": ["ಹೈವೇ ಬೇಡ", "highway beda"],
+    "RIDE": ["ಕ್ಯಾಬ್", "ಟ್ಯಾಕ್ಸಿ", "ಆಟೋ", "ಕ್ಯಾಬ್ ಬುಕ್ ಮಾಡು", "ಆಟೋ ಬುಕ್ ಮಾಡು", "ಆಟೋ ಕರೆ", "ಕ್ಯಾಬ್ ಕರೆ"],
+}
+KN_MODE_PHRASES: dict[str, list[str]] = {
+    "two_wheeler": ["ಬೈಕ್‌ನಲ್ಲಿ", "ಬೈಕಲ್ಲಿ", "ಬೈಕ್ ಅಲ್ಲಿ", "ಸ್ಕೂಟರ್‌ನಲ್ಲಿ", "ಸ್ಕೂಟಿಯಲ್ಲಿ", "bikenalli", "bikalli"],
+    "driving": ["ಕಾರ್‌ನಲ್ಲಿ", "ಕಾರಲ್ಲಿ", "ಕಾರ್ ಅಲ್ಲಿ", "ಆಟೋದಲ್ಲಿ", "carnalli", "caralli"],
+    "walking": ["ನಡ್ಕೊಂಡು", "ನಡೆದುಕೊಂಡು", "ನಡೆದು", "nadkondu"],
+    "transit": ["ಬಸ್ಸಲ್ಲಿ", "ಬಸ್‌ನಲ್ಲಿ", "ಮೆಟ್ರೋದಲ್ಲಿ", "ಮೆಟ್ರೋ ಅಲ್ಲಿ", "metroalli"],
+}
+for _name, _words in KN_WORDS.items():
+    globals()[_name].extend(_words)
+MODE_PHRASES += [w for ws in KN_MODE_PHRASES.values() for w in ws]
+RIDE_APPS["ola"] += ["ಓಲಾ"]
+RIDE_APPS["uber"] += ["ಊಬರ್", "ಉಬರ್"]
+RIDE_APPS["rapido"] += ["ರಾಪಿಡೋ", "ರ್ಯಾಪಿಡೋ"]
+HOME[:] = list(dict.fromkeys(HOME))
+SOS += ["ಸಹಾಯ", "ಸಹಾಯ ಮಾಡಿ", "ಸಹಾಯ ಬೇಕು", "ಕಾಪಾಡಿ", "ಕಾಪಾಡು", "ಅಪಘಾತ", "ಆಕ್ಸಿಡೆಂಟ್", "ಆಕ್ಸಿಡೆಂಟ್ ಆಯ್ತು", "ಬಿದ್ದೆ",
+        "ಬಿದ್ದು ಹೋದೆ", "ತುರ್ತು", "ಎಮರ್ಜೆನ್ಸಿ", "ಆಂಬುಲೆನ್ಸ್", "sahaya", "kapadi", "accident aaytu"]
+EMERGENCY_CONTACT += ["ಎಮರ್ಜೆನ್ಸಿ ಕಾಂಟ್ಯಾಕ್ಟ್", "ಎಮರ್ಜೆನ್ಸಿ ನಂಬರ್", "ತುರ್ತು ಸಂಪರ್ಕ"]
+EMERGENCY_CONTACT_GLUE += ["ಮಾಡು", "ಮಾಡಿ", "ಸೇರಿಸು", "ನನ್ನ", "ಆಗಿ", "ಅನ್ನು", "ಕಾಂಟ್ಯಾಕ್ಟ್", "ಎಮರ್ಜೆನ್ಸಿ"]
+ANSWER_CALL += ["ಹಲೋ", "ಎತ್ತು", "ಎತ್ತಿ", "ಕಾಲ್ ಎತ್ತು", "ರಿಸೀವ್ ಮಾಡು", "ಮಾತಾಡ್ತೀನಿ", "ಹೌದು", "ಹೌದು ಎತ್ತು", "ettu", "etti"]
+DECLINE_CALL += ["ಕಟ್ ಮಾಡು", "ಕಟ್ ಮಾಡಿ", "ಬೇಡ", "ಎತ್ತಬೇಡ", "ಎತ್ತಬೇಡಿ", "ಆಮೇಲೆ", "ಆಮೇಲೆ ಮಾತಾಡ್ತೀನಿ", "ರಿಜೆಕ್ಟ್", "ಕಾಲ್ ಕಟ್",
+                 "beda", "amele", "cut maadu"]
+LAST_CALL += ["ಯಾರು ಕಾಲ್ ಮಾಡಿದ್ರು", "ಯಾರು ಕಾಲ್ ಮಾಡಿದ್ದು", "ಯಾರ ಕಾಲ್", "ಯಾರ ಕಾಲ್ ಬಂತು", "ಕೊನೆಯ ಕಾಲ್", "ಮಿಸ್ಡ್ ಕಾಲ್",
+              "ಲಾಸ್ಟ್ ಕಾಲ್", "ಯಾರು ಫೋನ್ ಮಾಡಿದ್ರು", "yaaru call madidru", "yaru call madidru"]
+LAST_CALL_WHO += ["ಯಾರು", "ಯಾರ", "ಕೊನೆಯ", "ಲಾಸ್ಟ್", "yaaru", "yaru"]
+CALL_WORDS += ["ಕಾಲ್", "ಫೋನ್", "ಮಿಸ್ಡ್"]

@@ -4,7 +4,7 @@ import type { Lang } from './types';
  * The few sentences the device says by itself (microphone / connection problems). Everything said during a
  * conversation, and the status lines, come from the backend (backend/app/dialog/replies.py) so app and web match.
  */
-const SPOKEN: Record<'hi' | 'en' | 'mr', Record<string, string>> = {
+const SPOKEN: Record<'hi' | 'en' | 'mr' | 'kn', Record<string, string>> = {
   en: {
     unclear: "Sorry, I didn't understand. Could you repeat that?",
     unclearNoisy: 'It is noisy. Please speak louder, close to the phone.',
@@ -38,10 +38,21 @@ const SPOKEN: Record<'hi' | 'en' | 'mr', Record<string, string>> = {
     serverDown: 'DriveSafe सर्व्हरशी जोडता येत नाही.',
     noticeFallback: 'मोफत ब्राउझर इंजनवर स्विच केलं.',
   },
+  kn: {
+    unclear: 'ಕ್ಷಮಿಸಿ, ಅರ್ಥ ಆಗಲಿಲ್ಲ. ಇನ್ನೊಮ್ಮೆ ಹೇಳಿ.',
+    unclearNoisy: 'ತುಂಬಾ ಗದ್ದಲ ಇದೆ. ಫೋನ್ ಹತ್ತಿರ, ಜೋರಾಗಿ ಮಾತಾಡಿ.',
+    ack: 'ಹೇಳಿ?',
+    micDenied: 'ಮೈಕ್ ಅನುಮತಿ ಸಿಗಲಿಲ್ಲ.',
+    noMic: 'ಮೈಕ್ ಸಿಗಲಿಲ್ಲ.',
+    noSupport: 'ಇಲ್ಲಿ ಧ್ವನಿ ಗುರುತಿಸುವಿಕೆ ಇಲ್ಲ.',
+    network: 'ಇಂಟರ್ನೆಟ್ ಸಮಸ್ಯೆ ಇದೆ.',
+    serverDown: 'DriveSafe ಸರ್ವರ್ ಸಿಗ್ತಿಲ್ಲ.',
+    noticeFallback: 'ಉಚಿತ ಬ್ರೌಸರ್ ಎಂಜಿನ್‌ಗೆ ಬದಲಾಯಿಸಿದೆ.',
+  },
 };
 
 export function t(lang: Lang, key: string): string {
-  const l = lang === 'en' || lang === 'mr' ? lang : 'hi';
+  const l = lang === 'en' || lang === 'mr' || lang === 'kn' ? lang : 'hi';
   return SPOKEN[l][key] ?? SPOKEN.en[key] ?? key;
 }
 

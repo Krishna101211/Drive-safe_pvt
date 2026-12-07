@@ -1,7 +1,7 @@
 import { DriveMachine, type State } from './driveStateMachine';
 import { t } from './i18n';
 import type { Action, Lang, Noise, Pending, Profile, TurnContext, TurnRequest, TurnResponse, Ui, CallInfo } from './types';
-import { isYesNo, stripWake } from './wake';
+import { isSosWords, isYesNo, stripWake } from './wake';
 import { SpeechError, type SpeechProvider } from '../speech/SpeechProvider';
 
 export type DriveConfig = {
@@ -9,6 +9,8 @@ export type DriveConfig = {
   profile: Profile;
   threshold: number;
   wakeRequired: boolean;
+  /** the app: the language picked after ON stays fixed (the server hears and answers only in it) */
+  lockLang?: boolean;
 };
 
 export type Deps = {
@@ -61,6 +63,7 @@ export function voiceLang(replyLang: string | undefined, fallback: Lang): Lang {
   if (!replyLang) return fallback;
   if (replyLang.startsWith('en')) return 'en';
   if (replyLang.startsWith('mr')) return 'mr';
+  if (replyLang.startsWith('kn')) return 'kn';
   return fallback === 'hinglish' ? 'hinglish' : 'hi';
 }
 const MAX_FAILS = 4;
@@ -132,6 +135,7 @@ export class DriveController {
       this.patch({ providerName: this.providers[i].name });
     }
     await this.ask(id, { event: 'start' });
+    // no free window after the greeting: every command starts with "Orion" (team decision 8 Dec)
     if (this.alive(id)) await this.loop(id);
   }
 
@@ -204,6 +208,12 @@ export class DriveController {
     if (!this.active) { void this.start(); return; }
     this.deps.cancelSpeech();
     this.manualWake();
+  }
+
+  /** The speech engine changed (e.g. the Wispr Flow switch): stop the current listen; the loop listens again with
+   * the new engine. Nothing else changes (an open yes / no question stays open). */
+  restartListening(): void {
+    if (this.active && this.snap.state === 'listening') this.abort?.abort();
   }
 
   /** The manual "Tap to talk" button: acts like saying the wake phrase. */
@@ -305,7 +315,8 @@ export class DriveController {
       }
       if (!this.alive(id)) break;
       this.patch({ engineUsed: heard.provider ?? 'browser', partial: '', noise: heard.noise ?? 'quiet' });
-      await this.handleUtterance(id, heard.text, heard.confidence, false, heard.language ?? null);
+      // words typed by Wispr Flow are meant for DriveSafe: they never need "Orion"
+      await this.handleUtterance(id, heard.text, heard.confidence, false, heard.language ?? null, heard.provider === 'wispr-flow');
     }
     if (this.runId === id) this.endSession();
   }
@@ -333,16 +344,24 @@ export class DriveController {
   /* ---------- one sentence ---------- */
 
   private async handleUtterance(id: number, raw: string, confidence: number, typed: boolean,
-    spokenLang: 'en' | 'hi' | 'mr' | null = null): Promise<void> {
+    spokenLang: 'en' | 'hi' | 'mr' | 'kn' | null = null, deliberate = false): Promise<void> {
     const cfg = this.cfg();
     let text = raw;
 
-    if (cfg.wakeRequired && !typed) {
+    if (cfg.wakeRequired && !typed && !deliberate) {
       const w = stripWake(raw);
+      // "Orion" alone opens a short window (DriveSafe says "जी?"): the next sentence is for DriveSafe
       const awake = this.now() < this.awakeUntil;
-      if (!w.woke && !awake) return; // background chatter: ignored on the device, never sent anywhere
+      const pending = this.context?.pending;
+      const asking = !!pending && pending.ask !== 'request';
+      // Every command and every answer starts with "Orion" ("Orion हाँ", "Orion ना"). Only safety needs no name:
+      // SOS words, and the answers to the SOS / crash countdowns (a rider in trouble must not have to remember it).
+      const safety = !!pending && (pending.intent === 'sos' || pending.intent === 'crash_check');
+      // background chatter, laughter, the radio: ignored on the device, never sent anywhere
+      if (!w.woke && !awake && !safety && !isSosWords(raw)) return;
       if (w.woke) {
-        text = w.rest;
+        // "Orion ok" / "Orion ji" while DriveSafe asks yes or no: that is the answer, not just the name
+        text = !w.rest && asking && w.said ? w.said : w.rest;
         if (!text) {
           this.awakeUntil = this.now() + WAKE_WINDOW_MS;
           this.patch({ awake: true });
@@ -378,7 +397,7 @@ export class DriveController {
     let res: TurnResponse;
     try {
       res = await this.deps.brain({ ...part, lang: cfg.lang, context: this.context, profile: cfg.profile,
-        noise: part.event ? 'quiet' : this.snap.noise });
+        noise: part.event ? 'quiet' : this.snap.noise, ...(cfg.lockLang ? { lock_lang: true } : {}) });
     } catch {
       if (soft || this.onCall) return;
       await this.fail(id, 'serverDown');
@@ -387,7 +406,10 @@ export class DriveController {
     if (!this.alive(id) && !this.isTypedRun(id)) return;
     if (this.onCall || epoch !== this.callEpoch) return; // a call started / rang / ended meanwhile: drop this answer
     // "end" = this request is finished. The switch stays ON and DriveSafe keeps listening for the next one.
-    this.context = res.session === 'end' ? null : res.context;
+    // a finished turn forgets the question, but not the route Maps is guiding (a new place = change of route)
+    this.context = res.session === 'end'
+      ? (res.context?.navigating ? { pending: null, last_reply: null, misses: 0, navigating: res.context.navigating } : null)
+      : res.context;
     this.patch({ pending: this.context?.pending?.intent ?? null, understoodBy: res.understood_by, ui: res.ui ?? null, action: res.action ?? this.snap.action, blocked: false });
     if (res.action?.type === 'read_calls') {
       // "who called me?": the phone reads its own call log, then the server says who it was (or "unknown number")
