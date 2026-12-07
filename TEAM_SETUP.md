@@ -51,7 +51,7 @@ This zip has the full code (branch `feature/accuracy-marathi-bluetooth`, not yet
 
 The backend runs on Render: **https://drivesafe-api-6nfv.onrender.com**. Health check: `/api/health`. The website is on
 the same address.
-1. Install **`DriveSafe-v5-orion-render.apk`** (`adb install -r DriveSafe-v5-orion-render.apk`, or copy it to the phone and open it).
+1. Install **`DriveSafe-v7-silero-orion-render.apk`** (`adb install -r DriveSafe-v7-silero-orion-render.apk`, or copy it to the phone and open it).
 2. Open DriveSafe. It works on Wi-Fi or mobile data.
 
 The free server **sleeps after 15 minutes with no use**. The first request after that takes up to ~50 seconds, so

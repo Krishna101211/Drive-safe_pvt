@@ -142,7 +142,7 @@ def test_model_stops_are_validated(make_client, fake):
     assert validate({"intent": "fly", "stops": "Baner"})["intent"] == "unknown"
 
 
-def test_groq_rate_limit_waits_once_then_rules_take_over(make_client, fake):
+def test_groq_rate_limit_tries_each_model_then_rules_take_over(make_client, fake):
     import httpx
     c = make_client()
     original = fake.handler
@@ -156,7 +156,10 @@ def test_groq_rate_limit_waits_once_then_rules_take_over(make_client, fake):
     fake.handler = limited
     c.app.state.svc.http._transport = httpx.MockTransport(limited)
     r = c.post("/api/v1/turn", json={"text": "mujhe bike se Hinjewadi jaana hai", "lang": "hinglish"}).json()
-    assert state["n"] == 2  # one retry only
+    assert state["n"] == 6  # main model + 2 backups, each with one short retry
+    # all three are now resting: the next sentence goes straight to the rules (no call, no waiting)
+    r2 = c.post("/api/v1/turn", json={"text": "Wakad chalo", "lang": "hinglish"}).json()
+    assert state["n"] == 6 and r2["understood_by"] == "rules"
     assert r["understood_by"] == "rules" and r["expect"] == "confirm"
 
 

@@ -20,8 +20,10 @@ export interface DriveSafeNativePlugin {
   /** records ONE sentence natively (works behind Maps); rejects no-speech / not-allowed / aborted.
    * Silence, steady traffic, horns and passing vehicles never resolve (VoiceDetector.java).
    * noise = quiet | noisy | loud (how far the voice stood above the road), snr in dB. */
-  recordUtterance(opts?: { maxWaitMs?: number; endSilenceMs?: number; minSpeechMs?: number; maxSpeechMs?: number }): Promise<{
-    wav: string; route: 'bluetooth' | 'phone'; noisy: boolean; why: string; noise?: 'quiet' | 'noisy' | 'loud'; snr?: number }>;
+  recordUtterance(opts?: { maxWaitMs?: number; endSilenceMs?: number; shortEndSilenceMs?: number; minSpeechMs?: number; maxSpeechMs?: number }): Promise<{
+    wav: string; route: 'bluetooth' | 'phone'; noisy: boolean; why: string; noise?: 'quiet' | 'noisy' | 'loud'; snr?: number;
+    /** the phone heard "Orion" in the sound itself (OrionSpotter.java) */
+    orion?: boolean }>;
   stopRecording(): Promise<void>;
 
   /* text -> speech (Android TextToSpeech). Resolves when the sentence has been spoken. */

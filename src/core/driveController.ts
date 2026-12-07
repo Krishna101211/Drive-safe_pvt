@@ -82,6 +82,8 @@ export class DriveController {
   private context: TurnContext | null = null;
   private busy: Promise<void> | null = null;
   private awakeUntil = 0;
+  /** the first half of a sentence a pause cut off ("Orion, show me route to ..."): joined to the next clip */
+  private held = '';
   /** a phone call is on: DriveSafe never listens (the call owns the mic and the headset) */
   private onCall: { done: Promise<void>; end: () => void } | null = null;
   /** bumped on every phone-call event: a server answer that was on its way is then dropped (never spoken into a
@@ -150,6 +152,7 @@ export class DriveController {
     this.deps.cancelSpeech();
     this.context = null;
     this.awakeUntil = 0;
+    this.held = '';
     this.machine.forceIdle();
     this.patch({ active: false, awake: false, partial: '', noise: 'quiet', pending: null });
   }
@@ -316,7 +319,8 @@ export class DriveController {
       if (!this.alive(id)) break;
       this.patch({ engineUsed: heard.provider ?? 'browser', partial: '', noise: heard.noise ?? 'quiet' });
       // words typed by Wispr Flow are meant for DriveSafe: they never need "Orion"
-      await this.handleUtterance(id, heard.text, heard.confidence, false, heard.language ?? null, heard.provider === 'wispr-flow');
+      await this.handleUtterance(id, heard.text, heard.confidence, false, heard.language ?? null, heard.provider === 'wispr-flow',
+        !!heard.nameHeard);
     }
     if (this.runId === id) this.endSession();
   }
@@ -344,12 +348,12 @@ export class DriveController {
   /* ---------- one sentence ---------- */
 
   private async handleUtterance(id: number, raw: string, confidence: number, typed: boolean,
-    spokenLang: 'en' | 'hi' | 'mr' | 'kn' | null = null, deliberate = false): Promise<void> {
+    spokenLang: 'en' | 'hi' | 'mr' | 'kn' | null = null, deliberate = false, nameHeard = false): Promise<void> {
     const cfg = this.cfg();
     let text = raw;
 
     if (cfg.wakeRequired && !typed && !deliberate) {
-      const w = stripWake(raw);
+      const w = stripWake(raw, nameHeard); // nameHeard: the phone also heard "Orion" in the sound
       // "Orion" alone opens a short window (DriveSafe says "जी?"): the next sentence is for DriveSafe
       const awake = this.now() < this.awakeUntil;
       const pending = this.context?.pending;
@@ -359,6 +363,9 @@ export class DriveController {
       const safety = !!pending && (pending.intent === 'sos' || pending.intent === 'crash_check');
       // background chatter, laughter, the radio: ignored on the device, never sent anywhere
       if (!w.woke && !awake && !safety && !isSosWords(raw)) return;
+      // the rest of a sentence a pause cut in two: "Orion, show me route to" ... "Pune station"
+      if (!w.woke && awake && this.held) text = `${this.held} ${raw}`;
+      this.held = '';
       if (w.woke) {
         // "Orion ok" / "Orion ji" while DriveSafe asks yes or no: that is the answer, not just the name
         text = !w.rest && asking && w.said ? w.said : w.rest;
@@ -411,6 +418,15 @@ export class DriveController {
       ? (res.context?.navigating ? { pending: null, last_reply: null, misses: 0, navigating: res.context.navigating } : null)
       : res.context;
     this.patch({ pending: this.context?.pending?.intent ?? null, understoodBy: res.understood_by, ui: res.ui ?? null, action: res.action ?? this.snap.action, blocked: false });
+    // DriveSafe did not understand, or asked an open question ("कहाँ जाना है?", "किसको?"): the rider's next words
+    // are for DriveSafe, so for a few seconds they need no "Orion" (a pause had cut the sentence, or the rider is
+    // answering). A not-understood half is kept and joined to the next clip. Yes / no still needs "Orion हाँ".
+    const open = this.context?.pending?.ask;
+    if (!res.action && part.text && (res.intent?.intent === 'unknown' || (open && open !== 'confirm' && open !== 'request'))) {
+      this.awakeUntil = this.now() + WAKE_WINDOW_MS;
+      this.held = res.intent?.intent === 'unknown' ? part.text : '';
+      this.patch({ awake: true });
+    }
     if (res.action?.type === 'read_calls') {
       // "who called me?": the phone reads its own call log, then the server says who it was (or "unknown number")
       const info = this.deps.readCalls ? await this.deps.readCalls().catch(() => null) : null;

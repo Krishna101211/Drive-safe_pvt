@@ -9,12 +9,15 @@ The flow follows design/DESIGN_RULES.md and is decided by what the rider says, o
   "customer ko call karo"               -> card "Ramesh को कॉल करूँ?" -> "हाँ" -> dialer with the number (rider taps Call)
   "customer ko bolo 5 minute mein aa raha hoon" -> card -> "हाँ" -> Telegram with the text typed (rider taps Send)
 
-Understanding: instant controls by rules -> the AI model (understand) -> free rules if the model is unavailable.
+Understanding: instant controls by rules -> the AI model (understand) -> free rules if the model is unavailable
+-> matching by meaning (nlu/semantic.py) if the rules do not know the words either.
 Every response carries `ui`: what the website and the app show, so both always match.
 """
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING
 
 from ..features import DEMO_CONTACTS
 from ..languages import codes
@@ -24,6 +27,9 @@ from ..nlu.settings_cmd import settings_command
 from ..nlu.text import normalize
 from ..schemas import Action, Card, Contact, Context, Handoff, Pending, TurnRequest, TurnResponse, Ui
 from . import actions
+
+if TYPE_CHECKING:
+    from ..nlu.semantic import SemanticNlu
 from .replies import (AND, CARD_WORDS, CRASH_HINT, HANDOFF, SOS_HINT, STATUS, STATUS_APP_HI, STATUS_LANG, TRY_SAYING, UNKNOWN_CALLER, YES_NO_HINT, ago, label,
                       render)
 
@@ -40,20 +46,37 @@ _MAPS_ACTIONS = ("directions", "route_preview", "open_maps", "search", "show_pla
 UnderstandFn = Callable[[str, str], Awaitable[dict | None]]
 
 
+def _from_meaning(intent: str, text: str) -> dict:
+    """The kind of request came from its meaning; the place / person / message come from the words, as always
+    (never invented: no place in the sentence = DriveSafe asks for it)."""
+    u: dict = {"intent": intent, "destination": None, "origin": None, "mode": rules.detect_mode(text), "query": None}
+    if intent in _PLACE_INTENTS:
+        u["destination"] = rules.extract_place(text) or None
+    elif intent == "search_nearby":
+        u["query"] = rules.extract_place(text) or None
+    elif intent in ("call", "message"):
+        contact, msg = rules.contact_and_message(text)
+        u["contact"] = contact or (rules.extract_place(text) or None if intent == "call" else None)
+        u["message"] = msg if intent == "message" else None
+    return u
+
+
 def _says_hindi(text: str) -> bool:
     """True when the sentence has a word only Hindi uses (है, मुझे, नहीं, करो...), not just a place or a name."""
     return any(w in rules._HI_ONLY for w in normalize(text).split())
 
 
 async def run_turn(req: TurnRequest, *, features: dict[str, bool], job: dict,
-                   understand: UnderstandFn | None = None, min_confidence: float = MIN_YES_CONFIDENCE) -> TurnResponse:
-    return await _Turn(req, features, job, understand, min_confidence).run()
+                   understand: UnderstandFn | None = None, min_confidence: float = MIN_YES_CONFIDENCE,
+                   meaning: "SemanticNlu | None" = None) -> TurnResponse:
+    return await _Turn(req, features, job, understand, min_confidence, meaning).run()
 
 
 class _Turn:
     def __init__(self, req: TurnRequest, features: dict[str, bool], job: dict, understand: UnderstandFn | None,
-                 min_confidence: float = MIN_YES_CONFIDENCE):
+                 min_confidence: float = MIN_YES_CONFIDENCE, meaning: "SemanticNlu | None" = None):
         self.req, self.features, self.job, self.understand = req, features, job, understand
+        self.meaning = meaning
         self.min_confidence = min_confidence
         self.lang = req.lang
         self.ctx = req.context or Context()
@@ -273,6 +296,11 @@ class _Turn:
             self.by = "llm"
         else:  # model unavailable, or it did not understand: the free rules get a look (no extra API call)
             r = rules.understand(text, asked)
+            if r["intent"] == "unknown" and self.meaning is not None and asked in ("request", "confirm"):
+                m = await asyncio.to_thread(self.meaning.classify, text)  # third look: by meaning
+                if m:
+                    r = _from_meaning(m[0], text)
+                    self.by = "meaning"
             if u is None or r["intent"] != "unknown":
                 u = r
         u = {"stops": [], "avoid": [], "contact": None, "message": None, **u}

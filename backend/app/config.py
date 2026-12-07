@@ -46,12 +46,15 @@ class Settings:
     stt_order: tuple[str, ...] = ("sarvam", "groq")
     tts_provider: str = "sarvam"  # "sarvam" or "none" (device voice only, zero API calls)
     nlu_llm: bool = True  # Groq LLM understands every request; free rules are the backup
+    nlu_meaning: bool = True  # third layer: match by meaning (multilingual-e5-small) when the model and rules fail
 
     # models (verified 27 Nov 2026)
     sarvam_stt_model: str = "saaras:v4"
     sarvam_tts_model: str = "bulbul:v4-flash"
     groq_stt_model: str = "whisper-large-v3-turbo"
     groq_llm_model: str = "openai/gpt-oss-20b"
+    # when the main model is rate-limited (free tier: ~8k tokens a minute PER MODEL), these answer instead, in order
+    groq_llm_backups: tuple[str, ...] = ("llama-3.3-70b-versatile", "llama-3.1-8b-instant")
 
     # daily budgets (reset at midnight IST). Protect the free tiers / credits.
     limits: dict[str, int] = field(default_factory=lambda: {
@@ -79,6 +82,8 @@ class Settings:
             stt_order=_list("STT_ORDER", "sarvam,groq"),
             tts_provider=_str("TTS_PROVIDER", "sarvam").lower(),
             nlu_llm=_bool("NLU_LLM_FALLBACK", True),
+            nlu_meaning=_bool("NLU_MEANING", True),
+            groq_llm_backups=_list("GROQ_LLM_BACKUPS", "llama-3.3-70b-versatile,llama-3.1-8b-instant"),
             limits={
                 "sarvam_stt_calls": _int("LIMIT_SARVAM_STT_CALLS_PER_DAY", 150),
                 "sarvam_tts_chars": _int("LIMIT_SARVAM_TTS_CHARS_PER_DAY", 3000),

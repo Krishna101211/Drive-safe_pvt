@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import time
 
-from ..services.providers import GroqClient, ProviderError
+from ..services.providers import GroqClient, ProviderError, RateLimited
 from ..services.store import Caches, Events, Usage, sha
 from . import rules
 from .text import normalize
@@ -45,9 +45,14 @@ ASKED = {
 
 
 class LlmNlu:
-    def __init__(self, groq: GroqClient | None, usage: Usage, caches: Caches, events: Events, enabled: bool):
+    def __init__(self, groq: GroqClient | None, usage: Usage, caches: Caches, events: Events, enabled: bool,
+                 backups: tuple[str, ...] = ()):
         self.groq, self.usage, self.caches, self.events = groq, usage, caches, events
         self.enabled = enabled and groq is not None
+        # the main model first, then the backups: each Groq model has its own per-minute limit, so when many
+        # riders talk at once the next model answers instead of the rules
+        self.models: list[str | None] = [None, *[m for m in backups if m]]
+        self.busy_until: dict[str | None, float] = {}  # model -> monotonic time it is free again (after a 429)
 
     async def __call__(self, text: str, asked: str = "request") -> dict | None:
         """Understanding dict, or None when the model cannot be used (the caller then uses the free rules)."""
@@ -61,10 +66,8 @@ class LlmNlu:
         if not self.usage.try_consume("groq_llm_calls"):
             return None
         t0 = time.perf_counter()
-        try:
-            data = await self.groq.chat_json(SYSTEM, f"{ASKED.get(asked, ASKED['request'])}\nSentence: {text}")  # type: ignore[union-attr]
-        except ProviderError as e:
-            log.warning("understanding model failed: %s", e.reason)
+        data = await self._ask(f"{ASKED.get(asked, ASKED['request'])}\nSentence: {text}")
+        if data is None:
             self.events.log("llm", provider="groq", outcome="error", latency_ms=int((time.perf_counter() - t0) * 1000))
             return None
         result = validate(data)
@@ -72,6 +75,23 @@ class LlmNlu:
         self.events.log("llm", provider="groq", intent=result["intent"], outcome="ok",
                         latency_ms=int((time.perf_counter() - t0) * 1000))
         return result
+
+    async def _ask(self, user: str) -> dict | None:
+        """The first model that answers; a rate-limited model is skipped until its wait is over."""
+        now = time.monotonic()
+        for model in self.models:
+            if self.busy_until.get(model, 0) > now:
+                continue
+            try:
+                return await self.groq.chat_json(SYSTEM, user, model)  # type: ignore[union-attr]
+            except RateLimited as e:
+                self.busy_until[model] = now + min(60.0, e.retry_after or 10.0)
+                log.warning("understanding model %s busy for %.0f s", model or "main", self.busy_until[model] - now)
+            except ProviderError as e:
+                log.warning("understanding model %s failed: %s", model or "main", e.reason)
+                if e.status in (400, 404):  # model retired / not on this account: stop trying it for a while
+                    self.busy_until[model] = now + 600
+        return None
 
 
 def _place(v) -> str | None:

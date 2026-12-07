@@ -32,3 +32,32 @@ describe('Orion: the assistant name, on the phone', () => {
     for (const s of ['Rahul ko call karo', 'ghar chalo', 'ಮನೆಗೆ ಹೋಗೋಣ']) expect(isSosWords(s)).toBe(false);
   });
 });
+
+describe('Orion said with an accent: one letter off, only at the start', () => {
+  it('wakes on spellings no list holds', () => {
+    expect(stripWake('औरियन पुणे स्टेशन चलो')).toMatchObject({ woke: true, rest: 'पुणे स्टेशन चलो' });
+    expect(stripWake('ओरेयन शो मी रूट')).toMatchObject({ woke: true, rest: 'शो मी रूट' });
+    expect(stripWake('oryon take me home')).toMatchObject({ woke: true, rest: 'take me home' });
+    expect(stripWake('hey oriun call mom')).toMatchObject({ woke: true, rest: 'call mom' });
+    expect(stripWake('ಓರೀಯನ್ ಮೆಜೆಸ್ಟಿಕ್')).toMatchObject({ woke: true });
+  });
+  it('never wakes on ordinary words or in the middle of a sentence', () => {
+    expect(stripWake('onion le lo').woke).toBe(false);
+    expect(stripWake('bhai kal aurion ke saath').woke).toBe(false);
+    expect(stripWake('औरियन मॉल चलो').woke).toBe(false); // the mall, said with an accent
+  });
+});
+
+describe('Orion heard in the SOUND too (on-device keyword spotting)', () => {
+  it('a name the transcript mangled more counts only when the phone heard it', () => {
+    expect(stripWake('oreo take me to pune station').woke).toBe(false); // text alone: two letters off
+    expect(stripWake('oreo take me to pune station', true)).toMatchObject({ woke: true, rest: 'take me to pune station' });
+    expect(stripWake('ओरायोन पुणे स्टेशन चलो', true)).toMatchObject({ woke: true, rest: 'पुणे स्टेशन चलो' });
+  });
+  it('real words and the mall stay what they are, even when the sound was close', () => {
+    expect(stripWake('orient bell ka shop', true).woke).toBe(false);
+    expect(stripWake('onion le lo', true).woke).toBe(false);
+    expect(stripWake('oreon mall chalo', true).woke).toBe(false);
+    expect(stripWake('take me to pune station', true).woke).toBe(false); // nothing name-like at the start
+  });
+});

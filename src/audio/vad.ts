@@ -10,6 +10,8 @@ export type VadOptions = {
   noiseFactor?: number;
   minSpeechMs?: number;
   endSilenceMs?: number;
+  /** while the rider has said very little (just "Orion"), wait this long instead: a pause after the name is not the end */
+  shortEndSilenceMs?: number;
   maxWaitMs?: number;
   maxSpeechMs?: number;
 };
@@ -49,7 +51,7 @@ export class EnergyVad {
   status: VadStatus = 'waiting';
 
   constructor(o: VadOptions) {
-    this.o = { minRms: 0.015, noiseFactor: 3, minSpeechMs: 150, endSilenceMs: 800, maxWaitMs: 6000, maxSpeechMs: 10000, ...o };
+    this.o = { minRms: 0.015, noiseFactor: 3, minSpeechMs: 150, endSilenceMs: 850, shortEndSilenceMs: 1500, maxWaitMs: 6000, maxSpeechMs: 10000, ...o };
   }
 
   /** Index of the first frame that contained speech (-1 if none yet). */
@@ -110,7 +112,9 @@ export class EnergyVad {
       this.speechMs += ms;
       this.silenceMs = loud ? 0 : this.silenceMs + ms;
       if (loud) this.voiced(level, ms);
-      const ended = this.silenceMs >= this.o.endSilenceMs || this.speechMs >= this.o.maxSpeechMs;
+      const voicedMs = this.speechMs - this.silenceMs;
+      const endAfter = voicedMs < 1000 ? Math.max(this.o.endSilenceMs, this.o.shortEndSilenceMs ?? 0) : this.o.endSilenceMs;
+      const ended = this.silenceMs >= endAfter || this.speechMs >= this.o.maxSpeechMs;
       if (this.flat() && (ended || this.voicedMs >= 1000)) {
         // a horn or a roar of traffic, not a voice: drop it and treat that level as the new background
         this.floor = Math.max(this.floor, (this.voicedSum / this.voicedFrames / this.o.noiseFactor) * 1.2);

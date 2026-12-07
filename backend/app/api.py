@@ -74,7 +74,8 @@ async def _turn(request: Request, req: TurnRequest) -> TurnResponse:
     svc = _svc(request)
     t0 = time.perf_counter()
     res = await run_turn(req, features=features_for(svc.settings.release), job=DEMO_JOB,
-                         understand=svc.llm if svc.llm.enabled else None, min_confidence=svc.settings.min_stt_confidence)
+                         understand=svc.llm if svc.llm.enabled else None, meaning=svc.meaning,
+                         min_confidence=svc.settings.min_stt_confidence)
     outcome = "handoff" if res.action else ("end" if res.session == "end" else ("ask" if res.expect else "reply"))
     svc.events.log("turn", lang=req.lang, intent=res.intent.get("intent"), outcome=outcome, understood_by=res.understood_by,
                    latency_ms=int((time.perf_counter() - t0) * 1000))

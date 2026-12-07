@@ -45,14 +45,17 @@ export class NativeCloudSpeechProvider implements SpeechProvider {
     let noisy = false;
     let route: 'bluetooth' | 'phone' = 'phone';
     let noise: Heard['noise'];
+    let nameHeard = false;
     try {
-      // 0.7 s of quiet ends the sentence: a short "हाँ" is sent quickly, a pause between words is not cut
-      const rec = await DriveSafeNative.recordUtterance({ endSilenceMs: 700 });
+      // Adaptive end of sentence: after a full phrase 0.85 s of quiet ends it; while the rider has said only a word
+      // or two ("Orion ..." and then thinking) it waits 1.5 s, so a pause after the name does not cut the command off
+      const rec = await DriveSafeNative.recordUtterance({ endSilenceMs: 850, shortEndSilenceMs: 1500 });
       wav = rec.wav;
       noisy = rec.noisy;
       route = rec.route;
       noise = rec.noise;
-      trace('recorded', { route: rec.route, noisy: rec.noisy, noise: rec.noise, snr: rec.snr, why: rec.why });
+      nameHeard = !!rec.orion;
+      trace('recorded', { route: rec.route, noisy: rec.noisy, noise: rec.noise, snr: rec.snr, why: rec.why, orion: rec.orion });
       this.onAudio({ noisy: rec.noisy, route: rec.route });
     } catch (e) {
       if (signal.aborted) throw new SpeechError('aborted');
@@ -68,7 +71,7 @@ export class NativeCloudSpeechProvider implements SpeechProvider {
       trace('heard', { text, provider: r.provider, fixes: r.corrections });
       if (r.noisy && !noisy) this.onAudio({ noisy: true, route });
       if (!text) throw new SpeechError('no-speech');
-      return { text, confidence: r.confidence, provider: r.provider, language: r.language, noise };
+      return { text, confidence: r.confidence, provider: r.provider, language: r.language, noise, nameHeard };
     } catch (e) {
       if (e instanceof SpeechError) throw e;
       if (signal.aborted) throw new SpeechError('aborted');

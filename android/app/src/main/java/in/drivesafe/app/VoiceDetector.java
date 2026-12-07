@@ -16,11 +16,18 @@ import java.util.List;
  *  1. Noise floor = the quietest 20 ms of the last second. It drops at once and rises slowly, so it follows
  *     traffic without swallowing the rider's voice.
  *  2. A sentence starts when sound stays ~5 dB above the floor for minSpeechMs (short dips allowed).
- *  3. It ends after endSilenceMs below the floor or below 12 % of the rider's own loudest moment.
+ *  3. It ends after endSilenceMs below the floor or below 12 % of the rider's own loudest moment. Adaptive: while
+ *     the rider has said very little (under SHORT_VOICE_MS: just "Orion", or "Orion ... umm"), the wait is
+ *     shortEndSilenceMs instead, so a rider who says the name and then thinks is not cut off; a full sentence
+ *     still ends quickly.
  *  4. Steady-noise guard: 1.5 s of "voice" that never rises and falls (engine, wind, a long horn) is dropped
  *     and the floor jumps to that level.
  *  5. Before anything is sent: enough voiced time, a voice that varies (not a flat tone), and no 1.5 s+ smooth
  *     swell without a single syllable dip (a passing truck; even a short sentence has dips).
+ *  6. Silero VAD (SileroGate, a small neural network) adds its "is this a human voice?" probability p to every
+ *     frame. With it: a sentence starts only on a voice (a fan, wind or a truck getting louder never starts one, a
+ *     soft voice over a loud fan does), it ends when the VOICE stops even if the fan goes on, and a clip with less
+ *     than AI_MIN_VOICE_MS of real voice is never sent. p < 0 = no model: rules 1-5 alone, exactly as before.
  */
 final class VoiceDetector {
     static final int FRAME_MS = 20;
@@ -34,21 +41,35 @@ final class VoiceDetector {
     static final double STEADY_DB = 1.5;        // voiced frames varying less than this (std dev) = not a voice
     static final double SYLLABLE_DIP_DB = 3.0;
     static final int LONG_MS = 1500;            // only a dip-free swell this long is a vehicle, not a voice
+    static final float P_START_LOUD = 0.3f;     // Silero: loud enough AND this likely a voice -> may start
+    static final float P_START_SURE = 0.7f;     // Silero: surely a voice -> may start even below the loudness bar
+    static final float P_KEEP = 0.15f;          // Silero: under this the "voice" is the fan / wind -> counts as silence
+    static final float P_VOICE = 0.5f;          // Silero: a frame of real voice (for the AI_MIN_VOICE_MS check)
+    static final int AI_MIN_VOICE_MS = 200;     // a clip with less real voice than this is never sent
 
     enum Event { NONE, CANDIDATE_START, DROP, SPEAKING, END, TIMEOUT }
 
-    private final int minSpeechMs, endSilenceMs, maxSpeechMs, maxWaitMs;
+    static final int SHORT_VOICE_MS = 1000;    // voiced time below this = probably only the name so far
+    private final int minSpeechMs, endSilenceMs, shortEndSilenceMs, maxSpeechMs, maxWaitMs;
     private final double[] ring = new double[RING];
     private int ringFill = 0, ringPos = 0;
     private double floor = -1, peak = 0;
     private boolean speaking = false;
     private int candMs = 0, gapMs = 0, silenceMs = 0, speechMs = 0, waitedMs = 0, steadyResets = 0;
     private final List<Double> voicedDb = new ArrayList<>();
+    private boolean ai = false;   // Silero gave at least one probability for this sentence
+    private int aiVoiceMs = 0;    // time Silero was sure it heard a voice
+    private float lastP = -1f;
     private String verdict = "";
 
     VoiceDetector(int minSpeechMs, int endSilenceMs, int maxSpeechMs, int maxWaitMs) {
+        this(minSpeechMs, endSilenceMs, endSilenceMs, maxSpeechMs, maxWaitMs);
+    }
+
+    VoiceDetector(int minSpeechMs, int endSilenceMs, int shortEndSilenceMs, int maxSpeechMs, int maxWaitMs) {
         this.minSpeechMs = minSpeechMs;
         this.endSilenceMs = endSilenceMs;
+        this.shortEndSilenceMs = Math.max(endSilenceMs, shortEndSilenceMs);
         this.maxSpeechMs = maxSpeechMs;
         this.maxWaitMs = maxWaitMs;
     }
@@ -76,8 +97,19 @@ final class VoiceDetector {
     double peakDb() { return db(Math.max(peak, 1)); }
     String verdict() { return verdict; }
 
-    /** Feed one 20 ms frame's RMS. */
+    /** Feed one 20 ms frame's RMS (loudness only: no voice model). */
     Event push(double rms) {
+        return push(rms, -1f);
+    }
+
+    /** Feed one 20 ms frame's RMS and Silero's voice probability p (0..1, or < 0 when there is no model). */
+    Event push(double rms, float p) {
+        boolean model = p >= 0;
+        lastP = p;
+        if (model) {
+            ai = true;
+            if (p >= P_VOICE && (speaking || candMs > 0)) aiVoiceMs += FRAME_MS; // only inside this sentence
+        }
         ring[ringPos] = rms;
         ringPos = (ringPos + 1) % RING;
         if (ringFill < RING) ringFill++;
@@ -89,7 +121,9 @@ final class VoiceDetector {
 
         if (!speaking) {
             waitedMs += FRAME_MS;
-            if (rms > startThr) {
+            boolean loud = rms > startThr;
+            boolean starts = model ? (loud && p >= P_START_LOUD) || (p >= P_START_SURE && rms > ABS_MIN) : loud;
+            if (starts) {
                 Event e = candMs == 0 ? Event.CANDIDATE_START : Event.NONE;
                 candMs += FRAME_MS;
                 gapMs = 0;
@@ -109,11 +143,13 @@ final class VoiceDetector {
 
         speechMs += FRAME_MS;
         peak = Math.max(peak, rms);
-        boolean voice = rms > Math.max(ABS_MIN, Math.max(floor * END_RATIO, peak * PEAK_END));
+        boolean loudVoice = rms > Math.max(ABS_MIN, Math.max(floor * END_RATIO, peak * PEAK_END));
+        // with the model: loud but not a voice (fan, wind) is silence; a sure voice counts even when soft
+        boolean voice = model ? (loudVoice && p >= P_KEEP) || p >= P_START_SURE : loudVoice;
         if (voice) voicedDb.add(db(rms));
         silenceMs = voice ? 0 : silenceMs + FRAME_MS;
         int window = STEADY_CHECK_MS / FRAME_MS;
-        if (silenceMs == 0 && voicedDb.size() >= window
+        if (silenceMs == 0 && voicedDb.size() >= window && !(model && p >= P_VOICE)
                 && std(voicedDb.subList(voicedDb.size() - window, voicedDb.size())) < STEADY_DB) {
             // a flat sound (engine, wind, long horn): not a voice. Drop it and learn this as the new floor.
             resetSentence();
@@ -123,7 +159,9 @@ final class VoiceDetector {
             steadyResets++;
             return Event.DROP;
         }
-        if (silenceMs >= endSilenceMs || speechMs >= maxSpeechMs) return Event.END;
+        int voicedMs = speechMs - silenceMs;
+        int endAfter = voicedMs < SHORT_VOICE_MS ? shortEndSilenceMs : endSilenceMs;
+        if (silenceMs >= endAfter || speechMs >= maxSpeechMs) return Event.END;
         return Event.NONE;
     }
 
@@ -132,6 +170,7 @@ final class VoiceDetector {
         int ms = voicedDb.size() * FRAME_MS;
         if (!speaking) { verdict = "no-speech"; return false; }
         if (ms < minSpeechMs) { verdict = "too-short " + ms + "ms"; return false; }
+        if (ai && aiVoiceMs < AI_MIN_VOICE_MS) { verdict = "not-a-voice " + aiVoiceMs + "ms"; return false; }
         double sd = std(voicedDb);
         if (sd < STEADY_DB) { verdict = String.format(java.util.Locale.ROOT, "steady %.1fdB", sd); return false; }
         int syl = syllables(voicedDb);
@@ -139,7 +178,8 @@ final class VoiceDetector {
             verdict = "no-rhythm " + syl + " in " + ms + "ms";
             return false;
         }
-        verdict = String.format(java.util.Locale.ROOT, "speech %dms std %.1fdB syl %d resets %d", ms, sd, syl, steadyResets);
+        verdict = String.format(java.util.Locale.ROOT, "speech %dms std %.1fdB syl %d resets %d%s", ms, sd, syl, steadyResets,
+            ai ? " voice " + aiVoiceMs + "ms" : "");
         return true;
     }
 
@@ -147,7 +187,7 @@ final class VoiceDetector {
     boolean noisy() { return floorDb() > db(32768) - 30 && peakDb() - floorDb() < 13; }
 
     private void resetSentence() {
-        candMs = 0; gapMs = 0; silenceMs = 0; speechMs = 0; peak = 0;
+        candMs = 0; gapMs = 0; silenceMs = 0; speechMs = 0; peak = 0; aiVoiceMs = 0;
         voicedDb.clear();
     }
 

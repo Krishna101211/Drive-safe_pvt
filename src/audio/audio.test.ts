@@ -17,8 +17,22 @@ describe('EnergyVad', () => {
     for (let i = 0; i < 12; i++) s = v.push(frame(0.001));
     expect(s).toBe('timeout');
   });
+  it('waits longer after only a word ("Orion ... ") than after a full sentence', () => {
+    const short = new EnergyVad({ sampleRate: SR });
+    for (let i = 0; i < 3; i++) short.push(frame(0.001));
+    syllables(short, 0.2, 0.001, 5); // ~0.5 s: just the name
+    for (let i = 0; i < 10; i++) short.push(frame(0.001)); // 1 s of thinking
+    expect(short.status).toBe('speaking'); // not cut off
+    for (let i = 0; i < 6; i++) short.push(frame(0.001));
+    expect(short.status).toBe('ended'); // after 1.5 s it is the end
+    const long = new EnergyVad({ sampleRate: SR });
+    for (let i = 0; i < 3; i++) long.push(frame(0.001));
+    syllables(long, 0.2, 0.001, 15); // ~1.5 s: a whole command
+    for (let i = 0; i < 9; i++) long.push(frame(0.001));
+    expect(long.status).toBe('ended'); // a full sentence still ends quickly
+  });
   it('detects speech then ends after a pause', () => {
-    const v = new EnergyVad({ sampleRate: SR });
+    const v = new EnergyVad({ sampleRate: SR, shortEndSilenceMs: 0 });
     for (let i = 0; i < 3; i++) v.push(frame(0.001));
     syllables(v, 0.2, 0.001, 5);
     let s: string = v.status;
@@ -64,7 +78,7 @@ describe('noise level', () => {
   });
   it('the recorder reports quiet in a room and not quiet over traffic', () => {
     const run = (bg: number, voice: number) => {
-      const v = new EnergyVad({ sampleRate: SR, maxWaitMs: 60000 });
+      const v = new EnergyVad({ sampleRate: SR, maxWaitMs: 60000, shortEndSilenceMs: 0 });
       for (let i = 0; i < 60; i++) v.push(frame(bg));
       syllables(v, voice, bg, 9);
       for (let i = 0; i < 9; i++) v.push(frame(bg));
@@ -75,7 +89,7 @@ describe('noise level', () => {
     expect(run(0.05, 0.6)).not.toBe('quiet');
   });
   it('drops a horn (a flat sound) and still hears the voice after it', () => {
-    const v = new EnergyVad({ sampleRate: SR, maxWaitMs: 60000 });
+    const v = new EnergyVad({ sampleRate: SR, maxWaitMs: 60000, shortEndSilenceMs: 0 });
     for (let i = 0; i < 5; i++) v.push(frame(0.002));
     for (let i = 0; i < 12; i++) v.push(frame(0.3)); // 1.2 s horn
     expect(v.status).toBe('waiting');

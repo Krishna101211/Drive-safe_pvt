@@ -133,12 +133,45 @@ def _DEVANAGARI_RE(w: str) -> bool:
     return any("\u0900" <= ch <= "\u097f" for ch in w)
 
 
+# lexicon.PHRASES as word tuples, longest first: (source words) -> target words
+_PHRASES = sorted(((tuple(normalize(k).split()), normalize(v).split()) for k, v in L.PHRASES.items() if normalize(k)),
+                  key=lambda kv: len(kv[0]), reverse=True)
+_PHRASE_FIRST = {k[0] for k, _ in _PHRASES}
+
+
+def canon(text: str) -> str:
+    """Two passes: "टेल मी रूट टू X" -> "tell me route to X" -> "route to X"."""
+    return _canon_once(_canon_once(text))
+
+
+def _canon_once(text: str) -> str:
+    """Many ways to say it -> the one plain form the rules know (lexicon.PHRASES). Case of other words is kept:
+    'शो मी रूट टू पुणे स्टेशन' -> 'show me route to पुणे स्टेशन'; 'how do I get to FC Road' -> 'route to FC Road';
+    'ಟೇಕ್ ಮೀ ಟು ಮೆಜೆಸ್ಟಿಕ್' -> 'take me to ಮೆಜೆಸ್ಟಿಕ್'."""
+    orig = clean(text).split(" ") if clean(text) else []
+    low = [normalize(t) for t in orig]
+    out: list[str] = []
+    i = 0
+    while i < len(orig):
+        hit = None
+        if low[i] in _PHRASE_FIRST:
+            hit = next(((k, v) for k, v in _PHRASES if tuple(low[i:i + len(k)]) == k), None)
+        if hit:
+            out.extend(hit[1])
+            i += len(hit[0])
+        else:
+            out.append(orig[i])
+            i += 1
+    return " ".join(out)
+
+
 def extract_place(text: str) -> str:
     """Leftover words after removing command words, fillers, travel mode and 'from here'. Original case kept.
 
     'mujhe bike se FC Road jana hai' -> 'FC Road'; 'शिवाजीनगर तक नेविगेट करो' -> 'शिवाजीनगर';
     'मला शिवाजीनगरला जायचं आहे' -> 'शिवाजीनगर'
     """
+    text = canon(text)
     orig = clean(text).split(" ") if clean(text) else []
     low = [t.lower() for t in orig]
     drop = _multi_mask(low)
@@ -341,8 +374,11 @@ def understand(text: str, asked: str = "request") -> dict:
     'maps kholo aur Hinjewadi ka rasta dikhao' -> route to Hinjewadi;
     'pehle petrol pump phir Hinjewadi' -> route to Hinjewadi with a petrol pump stop on the way.
     """
+    if not normalize(text) or is_hallucination(normalize(text)):
+        return _u("unknown")
+    text = canon(text)
     s = normalize(text)
-    if not s or is_hallucination(s):
+    if not s:
         return _u("unknown")
     ctl = control(text)
     if ctl:

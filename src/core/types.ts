@@ -9,6 +9,8 @@ export const webLang = (l: Lang): 'hi-IN' | 'en-IN' | 'mr-IN' | 'kn-IN' =>
 
 export type Heard = {
   text: string;
+  /** the phone heard the name "Orion" in the sound itself (on-device keyword spotting) */
+  nameHeard?: boolean;
   /** 0 = engine gives none */
   confidence: number;
   provider?: string;
@@ -129,7 +131,7 @@ export type TurnResponse = {
   context: TurnContext;
   session: 'continue' | 'end';
   expect: Asked | null;
-  understood_by: 'rules' | 'llm' | 'none';
+  understood_by: 'rules' | 'llm' | 'meaning' | 'none';
   ui: Ui;
   /** save this on the device (the server keeps nothing) */
   profile_update?: { emergency_contacts?: Contact[]; settings?: SettingsChange } | null;

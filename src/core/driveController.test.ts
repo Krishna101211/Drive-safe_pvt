@@ -188,6 +188,21 @@ describe('DriveController: switch ON, talk, keep listening', () => {
     expect(calls.map((c) => c.event ?? c.text)).toEqual(['start', 'shivajinagar chalo']);
   });
 
+  it('a pause cut the sentence: the second half needs no "Orion" and is joined to the first', async () => {
+    let clock = 0;
+    const calls: TurnRequest[] = [];
+    const inner = fakeBrain(calls);
+    const brain: Deps['brain'] = async (req) => {
+      const r = await inner(req);
+      return req.text === 'show me route to' ? { ...r, intent: { intent: 'unknown' } } : r; // half a sentence
+    };
+    const { ctrl } = setup(['Orion, show me route to', 'Shivajinagar', 'Rahul ko bolo'], { wakeRequired: true },
+      { brain, now: () => (clock += 1000) });
+    await ctrl.start();
+    // the second half went with the first; the clip after that (no name, window closed) was chatter
+    expect(calls.map((c) => c.event ?? c.text)).toEqual(['start', 'show me route to', 'show me route to Shivajinagar']);
+  });
+
   it('server down: says so and switches OFF', async () => {
     const { ctrl, spoken } = setup(['x'], {}, { brain: async () => { throw new Error('offline'); } });
     await ctrl.start();

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,6 +22,7 @@ from . import __version__
 from .api import router
 from .config import Settings
 from .nlu.llm import LlmNlu
+from .nlu.semantic import SemanticNlu
 from .services.db import Database
 from .services.providers import GroqClient, SarvamClient, WisprClient
 from .services.ratelimit import RateLimiter
@@ -40,6 +42,7 @@ class Services:
     events: Events
     speech: SpeechService
     llm: LlmNlu
+    meaning: SemanticNlu | None
     limiter: RateLimiter
     http: httpx.AsyncClient
 
@@ -54,7 +57,8 @@ def build_services(settings: Settings, http: httpx.AsyncClient, db: Database) ->
     return Services(
         settings=settings, db=db, usage=usage, caches=caches, events=events,
         speech=SpeechService(settings, sarvam, groq, usage, caches, events, wispr),
-        llm=LlmNlu(groq, usage, caches, events, enabled=settings.nlu_llm),
+        llm=LlmNlu(groq, usage, caches, events, enabled=settings.nlu_llm, backups=settings.groq_llm_backups),
+        meaning=SemanticNlu() if settings.nlu_meaning and SemanticNlu().available else None,
         limiter=RateLimiter(), http=http,
     )
 
@@ -81,6 +85,8 @@ def create_app(settings: Settings | None = None, http: httpx.AsyncClient | None 
         log.info("DriveSafe %s | release %s | db %s | speech-to-text %s | voice %s | LLM fallback %s",
                  __version__, settings.release, database.kind, s.speech.stt_engines() or "browser only (key not set)",
                  "sarvam" if s.speech.tts_ready() else "device (key not set)", "on" if s.llm.enabled else "off")
+        if s.meaning is not None:  # load the meaning layer in the background: start-up and health checks never wait
+            threading.Thread(target=s.meaning.warm_up, name="meaning-warm-up", daemon=True).start()
         yield
         if http is None:
             await client.aclose()

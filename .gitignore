@@ -20,3 +20,6 @@ pdf/
 
 # teammates' code drops (already merged)
 Drive-safe.zip
+
+# downloaded models (the server image downloads them; see Dockerfile)
+backend/models/

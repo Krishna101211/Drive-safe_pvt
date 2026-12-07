@@ -47,6 +47,14 @@ def _retry_after(r: httpx.Response) -> float | None:
         return None
 
 
+class RateLimited(ProviderError):
+    """429: this model is busy for `retry_after` seconds (the caller tries another model meanwhile)."""
+
+    def __init__(self, provider: str, retry_after: float | None):
+        super().__init__(provider, "rate_limited", 429)
+        self.retry_after = retry_after
+
+
 def _raise_for(provider: str, r: httpx.Response) -> None:
     if r.status_code >= 400:
         reason = {401: "bad_key", 403: "bad_key", 402: "no_credits", 429: "rate_limited"}.get(r.status_code, "error")
@@ -121,25 +129,32 @@ class GroqClient:
             text = ""
         return SttResult(text=text, provider=self.name, confidence=round(min(1.0, conf), 3), language=body.get("language"))
 
-    async def chat_json(self, system: str, user: str) -> dict:
-        payload = {
-            "model": self.llm_model,
+    async def chat_json(self, system: str, user: str, model: str | None = None) -> dict:
+        """One JSON answer from a Groq chat model (the main model, or a backup one when it is rate-limited)."""
+        model = model or self.llm_model
+        payload: dict = {
+            "model": model,
             "temperature": 0,
             "max_completion_tokens": 300,
-            "reasoning_effort": "low",
             "response_format": {"type": "json_object"},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         }
+        if "gpt-oss" in model:  # only the reasoning models accept this; the Llama backups reject it
+            payload["reasoning_effort"] = "low"
+        r = None
         for attempt in (1, 2):
             try:
                 r = await self.http.post(f"{GROQ}/chat/completions", headers=self._auth, json=payload, timeout=6)
             except httpx.HTTPError as e:
                 raise ProviderError(self.name, "network") from e
             wait = _retry_after(r)
-            if r.status_code == 429 and attempt == 1 and wait is not None and wait <= 2:
-                await asyncio.sleep(wait)  # free-tier per-minute limit: one short wait, then the free rules take over
+            if r.status_code == 429 and attempt == 1 and wait is not None and wait <= 1:
+                await asyncio.sleep(wait)  # a very short per-minute wait; longer ones go to the next model at once
                 continue
             break
+        assert r is not None
+        if r.status_code == 429:
+            raise RateLimited(self.name, _retry_after(r))
         _raise_for(self.name, r)
         try:
             return json.loads(r.json()["choices"][0]["message"]["content"])

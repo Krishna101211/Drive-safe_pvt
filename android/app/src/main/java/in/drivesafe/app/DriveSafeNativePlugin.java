@@ -308,6 +308,7 @@ public class DriveSafeNativePlugin extends Plugin {
         if (getPermissionState("microphone") != PermissionState.GRANTED) { call.reject("not-allowed"); return; }
         final int maxWaitMs = call.getInt("maxWaitMs", 6000);
         final int endSilenceMs = call.getInt("endSilenceMs", 700);
+        final int shortEndSilenceMs = call.getInt("shortEndSilenceMs", endSilenceMs); // after only a word or two
         final int minSpeechMs = call.getInt("minSpeechMs", 160);
         final int maxSpeechMs = call.getInt("maxSpeechMs", 8000);
         final int my = recGen.incrementAndGet(); // also stops any recording still running
@@ -318,7 +319,7 @@ public class DriveSafeNativePlugin extends Plugin {
                 recording = true;
             }
             try {
-                VoiceDetector vad = new VoiceDetector(minSpeechMs, endSilenceMs, maxSpeechMs, maxWaitMs);
+                VoiceDetector vad = new VoiceDetector(minSpeechMs, endSilenceMs, shortEndSilenceMs, maxSpeechMs, maxWaitMs);
                 boolean bt = headset != null && headset.micActive();
                 byte[] wav = record(vad, bt, my);
                 if (recGen.get() != my) { call.reject("aborted"); return; }
@@ -328,6 +329,9 @@ public class DriveSafeNativePlugin extends Plugin {
                 r.put("route", lastRoute);
                 r.put("noisy", vad.noisy());
                 r.put("why", vad.verdict());
+                // the name heard in the SOUND (on the phone): helps when speech-to-text mangles "Orion"
+                OrionSpotter kws = OrionSpotter.get(getContext());
+                r.put("orion", kws != null && wav.length > 44 && kws.heard(java.util.Arrays.copyOfRange(wav, 44, wav.length)));
                 r.put("noise", lastNoise); // quiet | noisy | loud: how far the voice stood above the road
                 r.put("snr", Math.round(lastSnr));
                 call.resolve(r);
@@ -372,6 +376,8 @@ public class DriveSafeNativePlugin extends Plugin {
         if (rec == null) throw new IllegalStateException("mic");
         android.media.audiofx.NoiseSuppressor ns = null;
         if (android.media.audiofx.NoiseSuppressor.isAvailable()) ns = android.media.audiofx.NoiseSuppressor.create(rec.getAudioSessionId());
+        SileroGate silero = SileroGate.get(getContext()); // null = loudness only (the model could not load)
+        if (silero != null) silero.reset();
         short[] frame = new short[rate / 50]; // 20 ms
         java.io.ByteArrayOutputStream pcm = new java.io.ByteArrayOutputStream();
         java.util.ArrayDeque<short[]> preRoll = new java.util.ArrayDeque<>(); // the 0.4 s just before speech
@@ -386,7 +392,8 @@ public class DriveSafeNativePlugin extends Plugin {
                 if (n < 0) throw new IllegalStateException("mic lost " + n); // headset gone / mic taken: never spin
                 if (n == 0) continue;
                 boolean before = vad.inCandidate() || vad.isSpeaking();
-                VoiceDetector.Event e = vad.push(VoiceDetector.rms(frame, n));
+                float p = silero != null ? silero.push(frame, n) : -1f; // is this a human voice? 0..1
+                VoiceDetector.Event e = vad.push(VoiceDetector.rms(frame, n), p);
                 switch (e) {
                     case CANDIDATE_START:
                         for (short[] f : preRoll) writeShorts(pcm, f, f.length); // keep the soft start of a name

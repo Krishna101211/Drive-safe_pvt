@@ -50,6 +50,48 @@ export const WAKE_PHRASES = [
 ].map(normalize).sort((a, b) => b.length - a.length); // longest first: "hey orion" before "orion"
 const PHRASE_WORDS = WAKE_PHRASES.map((p) => p.split(' '));
 
+/** Letters added, missing or changed between two words (Levenshtein distance), stopping early above `max`. */
+function distance(a: string, b: string, max: number): number {
+  const x = [...a], y = [...b];
+  if (Math.abs(x.length - y.length) > max) return max + 1;
+  let prev = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= y.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    if (Math.min(...cur) > max) return max + 1;
+    prev = cur;
+  }
+  return prev[y.length];
+}
+
+/** One letter added, missing or changed (Levenshtein distance <= 1). */
+function oneOff(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+/** real words one letter away from the name: never the name */
+const NOT_NAME = new Set(['onion', 'onions', 'orient', 'oriental', 'ओरिएंट', 'ओनियन', 'oriya', 'odia', 'ओडिया', 'orin', 'ಒನಿಯನ್']);
+/** real words that speech-to-text may ALSO write for a mumbled "Orion": the name only when the phone heard it */
+const NAME_IF_HEARD = new Set(['oreo', 'oreos', 'ओरियो', 'ಓರಿಯೋ']);
+const ORION_N = ORION.map(normalize).filter((o) => !o.includes(' ') && [...o].length >= 5);
+/** Accents and speech-to-text write the name in ways no list can hold ("औरियन", "ओरेयन", "aurion"): a word one letter
+ * away from a known spelling counts, but only at the START of a sentence (after "hey" / "ok"), where a rider calls it,
+ * so an ordinary word in the middle of a sentence never wakes DriveSafe. Two words that join into the name ("ओ रियन") too. */
+function fuzzyName(words: string[], nameHeard = false): number {
+  let i = 0;
+  while (i < words.length && i < 2 && PREFIX.includes(words[i])) i++;
+  // the phone also heard the name in the SOUND (OrionSpotter): then two letters off is still the name ("Oreo", "ओरायोन")
+  const near = (w: string) => [...w].length >= 4 && !NOT_NAME.has(w) && (nameHeard || !NAME_IF_HEARD.has(w))
+    && ORION_N.some((o) => (nameHeard ? distance(w, o, 2) <= 2 : oneOff(w, o)));
+  if (words[i] && near(words[i])) return i + 1;
+  if (words[i + 1] && near(words[i] + words[i + 1])) return i + 2;
+  return 0;
+}
+
 const isPlaceAfter = (w: string | undefined): boolean =>
   !!w && (PLACE_NEXT.has(w) || PLACE_NEXT_START.some((m) => w.startsWith(m)));
 
@@ -57,7 +99,7 @@ const isPlaceAfter = (w: string | undefined): boolean =>
  * "Orion shivajinagar chalo" -> { woke: true, rest: "shivajinagar chalo" }; "Orion Mall chalo" -> woke: false.
  * Every time the name is said counts ("Orion! Orion! bachao" -> "bachao"); words said only to call it go too.
  */
-export function stripWake(text: string): { woke: boolean; rest: string; said: string } {
+export function stripWake(text: string, nameHeard = false): { woke: boolean; rest: string; said: string } {
   const n = normalize(text);
   const words = n.split(' ').filter(Boolean);
   const keep: string[] = [];
@@ -72,7 +114,12 @@ export function stripWake(text: string): { woke: boolean; rest: string; said: st
     keep.push(words[i]);
     i++;
   }
-  if (!woke) return { woke: false, rest: n, said: n };
+  if (!woke) {
+    const k = fuzzyName(words, nameHeard);
+    if (!k || isPlaceAfter(words[k])) return { woke: false, rest: n, said: n };
+    woke = true;
+    keep.splice(0, k);
+  }
   // said = everything but the name ("Orion ok" -> "ok"): an answer to DriveSafe's question may be one of the fillers
   const said = keep.join(' ');
   while (keep.length && FILLERS.has(keep[0])) keep.shift();

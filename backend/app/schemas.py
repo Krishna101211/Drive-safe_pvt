@@ -159,7 +159,7 @@ class TurnResponse(BaseModel):
     context: Context
     session: Literal["continue", "end"] = Field(description='"end" = this request is finished; keep listening while ON')
     expect: Asked | None = Field(default=None, description="what DriveSafe asked; null = nothing open")
-    understood_by: Literal["rules", "llm", "none"] = "rules"
+    understood_by: Literal["rules", "llm", "meaning", "none"] = "rules"
     ui: Ui
     profile_update: dict | None = Field(default=None, description='Save this on the device, e.g. {"emergency_contacts": [...]}. '
                                                                   "The server keeps nothing")

@@ -355,3 +355,82 @@ LAST_CALL += ["ಯಾರು ಕಾಲ್ ಮಾಡಿದ್ರು", "ಯಾರ�
               "ಲಾಸ್ಟ್ ಕಾಲ್", "ಯಾರು ಫೋನ್ ಮಾಡಿದ್ರು", "yaaru call madidru", "yaru call madidru"]
 LAST_CALL_WHO += ["ಯಾರು", "ಯಾರ", "ಕೊನೆಯ", "ಲಾಸ್ಟ್", "yaaru", "yaru"]
 CALL_WORDS += ["ಕಾಲ್", "ಫೋನ್", "ಮಿಸ್ಡ್"]
+
+# ---------------------------------------------------------------------------------------------------------------
+# Many ways to say the same thing. Speech-to-text writes English spoken by a Hindi / Marathi / Kannada rider in that
+# language's letters ("शो मी रूट टू पुणे स्टेशन", "ಟೇಕ್ ಮೀ ಟು ಮೆಜೆಸ್ಟಿಕ್"), and people ask for a route in many words
+# ("tell me the route to", "how do I get to", "drop me at"). PHRASES rewrites each of them into the one plain form the
+# rules know, before anything else runs (rules.canon). Word-for-word, longest first, case kept for place names.
+# Words that are real Hindi / Marathi / Kannada words alone are only listed inside phrases: "मी" is "I" in Marathi,
+# "आई" is mother, so only "शो मी" / "आई वांट" are rewritten.
+PHRASES: dict[str, str] = {}
+
+
+def _ph(target: str, *sources: str) -> None:
+    for s in sources:
+        PHRASES[s] = target
+
+
+# English written in Devanagari (Hindi / Marathi riders)
+_ph("show me", "शो मी", "शो मि", "सो मी")
+_ph("tell me", "टेल मी", "टेल मि")
+_ph("take me", "टेक मी", "टेक मि", "टेक मे")
+_ph("give me", "गिव मी", "गिव मि")
+_ph("drop me", "ड्रॉप मी", "ड्राप मी", "ड्रोप मी")
+_ph("help me", "हेल्प मी")
+_ph("i want to go", "आई वांट टू गो", "आई वॉन्ट टू गो", "आय वांट टू गो", "आई वान्ट टू गो", "आई वॉंट टू गो")
+_ph("i want", "आई वांट", "आई वॉन्ट", "आय वांट", "आई वान्ट")
+_ph("go to", "गो टू", "गो टु")
+_ph("can you", "कैन यू", "कॅन यू", "केन यू", "कॅन यु", "कैन यु")
+_ph("how do i go to", "हाउ डू आई गो टू", "हाऊ डू आई गो टू", "हाउ टू गो टू", "हाऊ टू गो टू")
+_ph("how to reach", "हाउ टू रीच", "हाऊ टू रीच")
+_ph("where is", "व्हेयर इज", "वेयर इज", "व्हेअर इज", "वेअर इज", "व्हेर इज")
+_ph("the way to", "द वे टू", "द वे टु")
+_ph("near me", "नियर मी", "नियर मि")
+_ph("to", "टू", "टु")
+_ph("the", "द", "दि")
+_ph("show", "शो")
+_ph("route", "रूट", "रुट", "राउट")
+_ph("navigate", "नेविगेट", "नेव्हिगेट", "नैविगेट")
+_ph("directions", "डायरेक्शन", "डायरेक्शंस", "डायरेक्शन्स", "डायरेक्शनस")
+_ph("please", "प्लीज", "प्लीज़", "प्लिज")
+_ph("open", "ओपन")
+_ph("nearby", "नियरबाय", "नियर बाय")
+_ph("find", "फाइंड", "फाईंड")
+_ph("search", "सर्च")
+_ph("message", "मैसेज", "मेसेज", "मॅसेज")
+_ph("send", "सेंड")
+
+# English written in Kannada letters
+_ph("show me", "ಶೋ ಮೀ", "ಶೋ ಮಿ")
+_ph("tell me", "ಟೆಲ್ ಮೀ", "ಟೆಲ್ ಮಿ")
+_ph("take me", "ಟೇಕ್ ಮೀ", "ಟೇಕ್ ಮಿ", "ಟೆಕ್ ಮೀ")
+_ph("drop me", "ಡ್ರಾಪ್ ಮೀ", "ಡ್ರಾಪ್ ಮಿ")
+_ph("give me", "ಗಿವ್ ಮೀ", "ಗಿವ್ ಮಿ")
+_ph("i want to go", "ಐ ವಾಂಟ್ ಟು ಗೋ", "ಐ ವಾಂಟ್ ಟೂ ಗೋ")
+_ph("i want", "ಐ ವಾಂಟ್")
+_ph("go to", "ಗೋ ಟು", "ಗೋ ಟೂ")
+_ph("can you", "ಕ್ಯಾನ್ ಯು", "ಕ್ಯಾನ್ ಯೂ")
+_ph("where is", "ವೇರ್ ಈಸ್", "ವೇರ್ ಇಸ್", "ವೇರ್ ಇಜ್")
+_ph("near me", "ನಿಯರ್ ಮೀ", "ನಿಯರ್ ಮಿ")
+_ph("to", "ಟು", "ಟೂ")
+_ph("route", "ರೂಟ್", "ರೂಟು")
+_ph("navigate", "ನ್ಯಾವಿಗೇಟ್", "ನ್ಯಾವಿಗೇಟ್ ಮಾಡು")
+_ph("directions", "ಡೈರೆಕ್ಷನ್", "ಡೈರೆಕ್ಷನ್ಸ್", "ಡೈರೆಕ್ಷನ್ ಕೊಡು")
+_ph("please", "ಪ್ಲೀಸ್", "ಪ್ಲೀಜ್")
+_ph("open", "ಓಪನ್")
+
+# English: many ways to ask for a route, one plain form ("route to" / "take me to" / "directions")
+_ph("route to", "tell me the route to", "tell me route to", "tell me the way to", "tell me way to",
+    "tell me directions to", "tell me the directions to", "show me the way to", "show me way to", "the way to",
+    "way to", "how do i go to", "how do i get to", "how can i go to", "how can i get to", "how to go to", "how to get to",
+    "how do i reach", "how can i reach", "how to reach", "give me directions to", "give me the directions to",
+    "give me directions for", "give me the route to", "give me route to", "find route to", "find the route to",
+    "find me a route to", "get me directions to", "get directions to", "path to", "the path to")
+_ph("route", "tell me the route", "tell me route", "tell me the way", "give me directions", "give me the route")
+_ph("take me to", "drop me at", "drop me to", "drop me near", "drop me off at", "i need to go to", "i have to go to",
+    "i need to reach", "i have to reach", "let's go to", "lets go to", "let us go to", "head to", "head towards")
+_ph("", "can you", "could you", "would you", "will you", "can you please", "could you please", "kindly", "just",
+    "for me", "um", "umm", "uh", "hmm", "उम्म", "अम्म", "हम्म")
+_ph("at", "ॲट", "अॅट", "ऍट", "एट")
+_ph("show", "ತೋರಿಸು", "ತೋರಿಸಿ", "ತೋರ್ಸು", "ತೋರಿಸ್ಬಿಡು")

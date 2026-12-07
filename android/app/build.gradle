@@ -10,11 +10,20 @@ android {
         versionCode 1
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // on-device speech models (sherpa-onnx: Silero VAD + "Orion" keyword spotting): real phones only
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    packaging {
+        // compress the speech engine's native libraries: a ~30 MB APK to share instead of ~67 MB
+        jniLibs { useLegacyPackaging = true }
+    }
+    androidResources {
+        noCompress += ['onnx', 'txt'] // models are read straight from the APK
     }
     buildTypes {
         release {
@@ -22,6 +31,22 @@ android {
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
+}
+
+// sherpa-onnx (Silero VAD + "Orion" keyword spotting) is a 52 MB library, so it is not kept in git: the first build
+// downloads the official release once into libs/ and checks its SHA-256 (a changed file stops the build).
+def sherpaAar = file('libs/sherpa-onnx-2.0.3.aar')
+def sherpaSha = '4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50'
+if (!sherpaAar.exists()) {
+    sherpaAar.parentFile.mkdirs()
+    logger.lifecycle('Downloading sherpa-onnx 2.0.3 (once)...')
+    def tmp = file('libs/sherpa-onnx-2.0.3.aar.part')
+    new URL('https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar').withInputStream { i ->
+        tmp.withOutputStream { it << i }
+    }
+    def sha = java.security.MessageDigest.getInstance('SHA-256').digest(tmp.bytes).encodeHex().toString()
+    if (sha != sherpaSha) { tmp.delete(); throw new GradleException("sherpa-onnx download checksum mismatch: $sha") }
+    tmp.renameTo(sherpaAar)
 }
 
 repositories {
@@ -36,6 +61,9 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // sherpa-onnx 2.0.3 (Apache-2.0, github.com/k2-fsa/sherpa-onnx): Silero voice detection and keyword spotting
+    implementation(name: 'sherpa-onnx-2.0.3', ext: 'aar')
+    implementation "org.jetbrains.kotlin:kotlin-stdlib:2.1.21" // the sherpa-onnx API is written in Kotlin
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
