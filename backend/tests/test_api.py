@@ -92,7 +92,7 @@ def test_model_failure_falls_back_to_free_rules(make_client, fake):
     fake.llm = {"not": "valid"}  # model answers garbage -> validated to "unknown" -> the free rules get a look
     r = c.post("/api/v1/turn", json={"text": "paas mein petrol pump dikhao", "lang": "hi"}).json()
     assert r["understood_by"] == "rules" and r["action"]["type"] == "search"
-    r = c.post("/api/v1/turn", json={"text": "aaj mausam kaisa hai", "lang": "hi"}).json()
+    r = c.post("/api/v1/turn", json={"text": "kal wala woh cheez kidhar gaya", "lang": "hi"}).json()
     assert r["understood_by"] == "none" and r["action"] is None  # nobody understood: never acted on
     c2 = make_client(limits={"sarvam_stt_calls": 5, "groq_stt_calls": 5, "sarvam_tts_chars": 50, "groq_llm_calls": 0})
     r2 = c2.post("/api/v1/turn", json={"text": "paas mein petrol pump dikhao", "lang": "hi"}).json()

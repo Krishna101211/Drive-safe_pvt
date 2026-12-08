@@ -127,7 +127,9 @@ def test_change_destination_mid_ride():
 # ---------- no card needed: these only show things ----------
 def test_nearby_search_show_place_traffic_and_how_far_act_at_once():
     _, r = talk("paas mein petrol pump dikhao")
-    assert r.action.type == "search" and r.reply == "आस-पास petrol pump दिखा रहा हूँ।" and r.ui.highlight == "petrol pump"
+    # the reply names it in the reply's script (never "आस-पास petrol pump"); Maps still gets "petrol pump"
+    assert r.action.type == "search" and r.reply == "आस-पास पेट्रोल पंप दिखा रहा हूँ।" and r.ui.highlight == "पेट्रोल पंप"
+    assert r.action.android_uri == "geo:0,0?q=petrol%20pump"
     _, r = talk("Phoenix Mall kahan hai")
     assert r.action.type == "show_place" and r.action.android_uri.startswith("geo:0,0?q=Phoenix")
     _, r = talk("aage traffic kaisa hai", lang="en")
@@ -222,7 +224,7 @@ def test_controls_never_wait_for_the_model():
 
 # ---------- didn't understand (design E2) ----------
 def test_unclear_shows_try_saying_and_try_count_then_gives_up():
-    _, a, b = talk("मौसम कैसा है", "आज कौन सा दिन है")
+    _, a, b = talk("वो कल वाली चीज़ किधर गई", "आज कौन सा दिन है")
     assert a.ui.screen == "unclear" and a.ui.status == "फिर से बोलिए · Try 1 of 2"
     assert a.ui.try_saying == ["घर चलो", "स्टेशन जाना है", "कस्टमर को कॉल करो"] and a.ui.tries == {"used": 1, "max": 2}
     assert b.ui.screen == "gave_up" and b.session == "end" and b.reply.startswith("ठीक है, रुककर")
@@ -292,3 +294,9 @@ def test_no_with_a_new_name_calls_that_person_instead():
     _, card, fixed = talk("Ramesh Kumar ko call karo", "nahi, Priya ko call karo", lang="hinglish", understand=m)
     assert card.expect == "confirm"
     assert fixed.expect == "confirm" and "Priya" in fixed.reply and fixed.action is None   # asks again: never calls on "no"
+
+
+def test_out_of_scope_says_so_instead_of_didnt_understand():
+    """docs/FIX_PLAN.md B7: weather / music / reminders are understood, just not done: never "समझ नहीं आया"."""
+    _, a = talk("मौसम कैसा है")
+    assert a.reply.startswith("यह मैं अभी नहीं कर सकता") and a.action is None and a.ui.screen != "gave_up"

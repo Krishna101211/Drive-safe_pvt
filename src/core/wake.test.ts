@@ -61,3 +61,14 @@ describe('Orion heard in the SOUND too (on-device keyword spotting)', () => {
     expect(stripWake('take me to pune station', true).woke).toBe(false); // nothing name-like at the start
   });
 });
+
+describe('SOS without the name: only real distress', () => {
+  it('short distress sentences and explicit phrases go through', () => {
+    for (const t of ['bachao', 'help me', 'मदद करो', 'emergency', 'ಸಹಾಯ', 'मला वाचवा',
+      'mera accident ho gaya jaldi ambulance bulao bhai please']) expect(isSosWords(t)).toBe(true);
+  });
+  it('a longer sentence that only mentions a word does not', () => {
+    for (const t of ['help me find a petrol pump near the highway', 'kal hospital mein emergency ward dekha tha yaar',
+      'bhai woh madad wala app kholo na abhi']) expect(isSosWords(t)).toBe(false);
+  });
+});

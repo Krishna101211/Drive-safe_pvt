@@ -34,7 +34,10 @@ CITY_PLACES: dict[str, list[str]] = {
     "bengaluru": ["Koramangala", "Indiranagar", "Whitefield", "HSR Layout", "Electronic City", "Marathahalli",
                   "Jayanagar", "BTM Layout", "Hebbal", "Yelahanka", "MG Road", "Malleshwaram", "Rajajinagar",
                   "JP Nagar", "Bellandur", "Sarjapur Road", "Banashankari", "Basavanagudi", "Majestic", "KR Puram",
-                  "Bannerghatta Road", "Domlur", "Ulsoor", "Hennur", "Yeshwanthpur"],
+                  "Bannerghatta Road", "Domlur", "Ulsoor", "Hennur", "Yeshwanthpur",
+                  # landmarks the demo and riders name
+                  "Silk Board", "Orion Mall", "Lalbagh", "Cubbon Park", "Manipal", "Brigade Road", "Commercial Street",
+                  "Vidhana Soudha", "Bangalore Palace", "UB City", "Kempegowda", "Phoenix Marketcity", "Tin Factory"],
     "delhi": ["Connaught Place", "Karol Bagh", "Lajpat Nagar", "Saket", "Dwarka", "Rohini", "Chandni Chowk",
               "Nehru Place", "Vasant Kunj", "Hauz Khas", "Noida", "Gurgaon", "Janakpuri", "Laxmi Nagar", "Mayur Vihar",
               "Rajouri Garden", "Pitampura", "Okhla"],
@@ -114,8 +117,9 @@ def _key(words: list[str]) -> str:
     return "".join(sound_key(w) for w in words)
 
 
-def correct_places(text: str, places: list[str]) -> tuple[str, list[tuple[str, str]]]:
-    """Replace mis-heard place names by their canonical spelling. Returns (text, [(heard, corrected), ...])."""
+def correct_places(text: str, places: list[str], keep_script: bool = True) -> tuple[str, list[tuple[str, str]]]:
+    """Replace mis-heard place names by their canonical spelling. Returns (text, [(heard, corrected), ...]).
+    keep_script=False: a name heard right in Devanagari is also given in Latin letters (the query for Maps)."""
     words = (text or "").split()
     if not words or not places:
         return text, []
@@ -143,7 +147,7 @@ def correct_places(text: str, places: list[str]) -> tuple[str, list[tuple[str, s
                 r = 1.0 if ck == k else SequenceMatcher(None, k, ck).ratio()
                 if r > score:
                     best, score = name, r
-            if best and score >= 1.0 and w == 1 and _DEVANAGARI.search(win[0]):
+            if keep_script and best and score >= 1.0 and w == 1 and _DEVANAGARI.search(win[0]):
                 break  # "शिवाजीनगर" is already right, just in Devanagari: keep the rider's own script
             if best and score >= MIN_RATIO:
                 heard = " ".join(win)

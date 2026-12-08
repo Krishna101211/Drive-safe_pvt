@@ -13,7 +13,10 @@ import java.util.Locale;
  * guiding, Maps asks "Exit navigation?" before it starts the new route. The rider has already decided (by voice), so
  * this service presses Maps' own "Yes" for them.
  *
- * It does exactly one thing and nothing else:
+ * It does two things and nothing else:
+ * - after a voice route change: presses Maps' "Yes" on "Exit navigation?" (below);
+ * - after "Orion, maps band karo": presses Maps' own close-navigation button (exitNavigation()).
+ * For both:
  * - only inside Google Maps (accessibility_maps_helper.xml limits it to com.google.android.apps.maps);
  * - only within 15 s after DriveSafe itself started a new route (routeStarted()); any other time it does nothing;
  * - only on that question ("Exit navigation?" / "नेविगेशन से बाहर निकलें?" ...), only its "Yes" button, once.
@@ -26,6 +29,47 @@ public class MapsRouteHelper extends AccessibilityService {
     /** DriveSafe just asked Maps for a new route: for 15 s, an "Exit navigation?" question may be answered "Yes". */
     public static void routeStarted() {
         routeAt = SystemClock.elapsedRealtime();
+    }
+
+    private static volatile MapsRouteHelper running;
+
+    @Override
+    protected void onServiceConnected() {
+        running = this;
+    }
+
+    @Override
+    public boolean onUnbind(android.content.Intent intent) {
+        running = null;
+        return super.onUnbind(intent);
+    }
+
+    /** Maps' own "close / exit navigation" button (its label in the phone's language). */
+    private static final String[] EXIT_BUTTON = {
+        "close navigation", "exit navigation", "end navigation", "नेविगेशन बंद करें", "नेविगेशन से बाहर निकलें",
+        "नेविगेशन बंद करा", "नेव्हिगेशन बंद करा", "नेव्हिगेशनमधून बाहेर पडा", "ನ್ಯಾವಿಗೇಶನ್ ಮುಚ್ಚಿ", "ನ್ಯಾವಿಗೇಶನ್‌ನಿಂದ ನಿರ್ಗಮಿಸಿ",
+    };
+
+    /**
+     * "Orion, maps band karo": the rider asked by voice to stop the navigation. Presses Maps' own close button (and,
+     * through onAccessibilityEvent, its "Exit navigation?" Yes). Only when this helper is switched on and Maps is in
+     * front; returns false otherwise (DriveSafe then just comes to the front).
+     */
+    public static boolean exitNavigation() {
+        MapsRouteHelper s = running;
+        if (s == null) return false;
+        AccessibilityNodeInfo root = s.getRootInActiveWindow();
+        if (root == null || root.getPackageName() == null
+            || !"com.google.android.apps.maps".contentEquals(root.getPackageName())) return false;
+        routeAt = SystemClock.elapsedRealtime(); // a following "Exit navigation?" may be answered Yes
+        for (String label : EXIT_BUTTON) {
+            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(label)) {
+                AccessibilityNodeInfo b = n;
+                while (b != null && !b.isClickable()) b = b.getParent();
+                if (b != null && b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+            }
+        }
+        return false;
     }
 
     private static final String[] QUESTION = {

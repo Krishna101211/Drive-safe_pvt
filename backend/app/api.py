@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
@@ -25,9 +26,21 @@ def _svc(request: Request):
     return request.app.state.svc
 
 
+_DEVICE_ID = re.compile(r"^[A-Za-z0-9_-]{6,40}$")
+PER_IP_PHONES = 8  # one Wi-Fi (one public IP) may carry this many phones' worth of requests
+
+
 def _limit(request: Request, bucket: str, per_minute: int) -> None:
+    """Per PHONE (X-Device-Id, a random id per install), plus a ceiling per IP: five phones on one hall Wi-Fi each get
+    their own limit. Without the header (the website, older apps): per IP, as before."""
     ip = request.client.host if request.client else "unknown"
-    if not _svc(request).limiter.allow(f"{bucket}:{ip}", per_minute):
+    device = request.headers.get("x-device-id", "")
+    lim = _svc(request).limiter
+    if _DEVICE_ID.match(device):
+        ok = lim.allow(f"{bucket}:d:{device}", per_minute) and lim.allow(f"{bucket}:ip:{ip}", per_minute * PER_IP_PHONES)
+    else:
+        ok = lim.allow(f"{bucket}:{ip}", per_minute)
+    if not ok:
         raise HTTPException(429, detail={"error": "too_many_requests", "fallback": "device"})
 
 
@@ -103,6 +116,16 @@ def config(request: Request) -> dict:
     }
 
 
+@router.get("/v1/selftest")
+async def selftest(request: Request) -> dict:
+    """Are both keys working? Sarvam voice + Sarvam and Groq speech-to-text on one sentence + every Groq AI model.
+    ok / error reason per service; never a key. A few real (budgeted) calls, so at most 2 a minute."""
+    _limit(request, "selftest", 2)
+    svc = _svc(request)
+    speech, ai = await svc.speech.selftest(), await svc.llm.selftest()
+    return {"ok": all(v.get("ok") for v in {**speech, **ai}.values()), **speech, **ai}
+
+
 @router.post("/v1/turn", response_model=TurnResponse)
 async def turn(request: Request, req: TurnRequest) -> TurnResponse:
     """Text in (typed, or from the device's own speech engine) -> reply + action. The AI model understands it."""
@@ -124,7 +147,8 @@ async def transcribe(request: Request, audio: UploadFile = File(...), lang: str 
         # "heard" the hinted city. It is used only to fix mis-heard place names afterwards.
         # lock: the language the rider picked after ON; engine "wispr": the rider's Wispr Flow switch is on
         r = await _svc(request).speech.transcribe(data, audio.content_type or "audio/wav", lang if lang in LANGS else "hi",
-                                                  _keyterms(keyterms), lock=lock, prefer=engine if engine == "wispr" else None)
+                                                  _keyterms(keyterms), lock=lock,
+                                                  prefer=engine if engine in ("wispr", "sarvam", "groq") else None)
     except NoSpeech as e:
         raise _no_speech(e)
     except Unavailable as e:

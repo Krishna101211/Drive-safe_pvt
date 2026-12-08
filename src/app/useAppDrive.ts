@@ -34,6 +34,15 @@ async function readLastCall(): Promise<CallInfo | null> {
 export type WisprMode = 'off' | 'api' | 'keyboard';
 
 /** Settings the rider changed by voice ("मराठीत बोल", "dark mode") come back in profile_update.settings. */
+/** Tells the server whether the Maps helper is on, so "maps band karo" is answered honestly (checked on each request:
+ * the rider may have switched it on in Settings meanwhile). */
+function withMapsHelper(brain: (r: TurnRequest) => Promise<TurnResponse>) {
+  return async (req: TurnRequest) => {
+    const maps_helper = isNative() ? await DriveSafeNative.mapsHelperState().then((r) => r.enabled).catch(() => null) : null;
+    return brain({ ...req, maps_helper });
+  };
+}
+
 function withSettings(brain: (r: TurnRequest) => Promise<TurnResponse>, onSettings: (c: SettingsChange) => void) {
   return async (req: TurnRequest) => {
     const res = await brain(req);
@@ -88,7 +97,7 @@ export function useAppDrive(settings: Settings, onEmergencyContacts: (list: Cont
     () => new DriveController(() => cfgRef.current!, [new NativeSpeechProvider()], {
       // the backend decides everything; "android" = it may mark a confirmed call / SMS as auto: true
       // platform "android" + the rider's contacts (asked the first time a call / message is asked), then the safety wiring
-      brain: withSettings(withSafety(brainWithContacts, (list) => saveEmergency.current(list)), (c) => saveSettings.current(c)),
+      brain: withSettings(withSafety(withMapsHelper(brainWithContacts), (list) => saveEmergency.current(list)), (c) => saveSettings.current(c)),
       speak: speaker.speak,
       readCalls: readLastCall,
       cancelSpeech: speaker.cancel,

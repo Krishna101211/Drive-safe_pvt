@@ -128,5 +128,14 @@
         <package android:name="com.olacabs.customer" />
         <package android:name="com.rapido.passenger" />
         <package android:name="org.telegram.messenger" />
+        <!-- apps DriveSafe opens by voice (backend/app/nlu/lexicon.py APPS) -->
+        <package android:name="com.whatsapp" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.phonepe.app" />
+        <package android:name="com.google.android.apps.nbu.paisa.user" />
+        <package android:name="net.one97.paytm" />
+        <package android:name="com.spotify.music" />
+        <package android:name="com.zeptoconsumerapp" />
+        <package android:name="com.grofers.customerapp" />
     </queries>
 </manifest>

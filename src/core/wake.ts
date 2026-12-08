@@ -22,7 +22,7 @@ export function normalize(text: string): string {
     .trim();
 }
 
-const YES_NO = new Set(['हाँ', 'हां', 'हा', 'जी', 'haan', 'haa', 'ha', 'han', 'yes', 'yeah', 'ok', 'okay', 'ठीक', 'ना', 'नहीं', 'नही',
+const YES_NO = new Set(['हाँ', 'हां', 'हा', 'हान', 'जी', 'haan', 'haa', 'ha', 'han', 'yes', 'yeah', 'ok', 'okay', 'ठीक', 'ना', 'नहीं', 'नही',
   'nahi', 'nahin', 'na', 'no', 'हाँ जी', 'ठीक है', 'हो', 'होय', 'नाही', 'नको', 'ಹೌದು', 'ಹೂಂ', 'ಸರಿ', 'ಬೇಡ', 'ಇಲ್ಲ']);
 
 /** "हाँ" / "nahi" / "ಹೌದು" alone: an answer to a yes/no card (the request stays on screen as the transcript). */
@@ -132,7 +132,20 @@ const SOS = ['emergency', 'sos', 's o s', 'bachao', 'help', 'help me', 'madad', 
   'इमरजेंसी', 'एमरजेंसी', 'बचाओ', 'मदद', 'एक्सीडेंट', 'एम्बुलेंस', 'इमर्जन्सी', 'वाचवा', 'मदत', 'अपघात',
   'ಸಹಾಯ', 'ಕಾಪಾಡಿ', 'ಕಾಪಾಡು', 'ತುರ್ತು', 'ಎಮರ್ಜೆನ್ಸಿ', 'ಅಪಘಾತ', 'ಆಕ್ಸಿಡೆಂಟ್', 'ಆಂಬುಲೆನ್ಸ್'].map(normalize);
 
+/** Explicit distress: heard without the name in any sentence. Other SOS words only in a short one. */
+const SOS_STRONG = ['bachao', 'mujhe bachao', 'sos', 's o s', 'accident ho gaya', 'mera accident', 'ambulance bulao',
+  'i need help', 'send help', 'i had an accident', 'बचाओ', 'मुझे बचाओ', 'एक्सीडेंट हो गया', 'मेरा एक्सीडेंट', 'एम्बुलेंस बुलाओ', 'वाचवा', 'मला वाचवा',
+  'अपघात झाला', 'ಕಾಪಾಡಿ', 'ಕಾಪಾಡು', 'ಆಕ್ಸಿಡೆಂಟ್ ಆಯ್ತು', 'ಅಪಘಾತ ಆಯ್ತು'].map(normalize);
+const SOS_SHORT = 5; // words
+
+/**
+ * SOS words that count WITHOUT "Orion": "bachao", "help me", "मदद करो", "accident ho gaya" (a rider in trouble must
+ * not have to remember the name). Only a short sentence, or an explicit distress phrase: the radio, a passenger or
+ * "help me find a petrol pump" never start an SOS by themselves (with "Orion" the server decides, also strictly).
+ */
 export function isSosWords(text: string): boolean {
-  const padded = ` ${normalize(text)} `;
-  return SOS.some((w) => padded.includes(` ${w} `));
+  const n = normalize(text);
+  const padded = ` ${n} `;
+  if (SOS_STRONG.some((w) => padded.includes(` ${w} `))) return true;
+  return n.split(' ').length <= SOS_SHORT && SOS.some((w) => padded.includes(` ${w} `));
 }

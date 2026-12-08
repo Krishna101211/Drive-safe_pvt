@@ -16,13 +16,16 @@ Every response carries `ui`: what the website and the app show, so both always m
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
+from difflib import SequenceMatcher
 from typing import TYPE_CHECKING
 
 from ..features import DEMO_CONTACTS
 from ..languages import codes
-from ..nlu import rules
-from ..nlu.names import clean_message, match_names
+from ..nlu import lexicon as L
+from ..nlu import places, rules
+from ..nlu.names import clean_message, match_names, sound_key
 from ..nlu.settings_cmd import settings_command
 from ..nlu.text import normalize
 from ..schemas import Action, Card, Contact, Context, Handoff, Pending, TurnRequest, TurnResponse, Ui
@@ -77,6 +80,7 @@ class _Turn:
                  min_confidence: float = MIN_YES_CONFIDENCE, meaning: "SemanticNlu | None" = None):
         self.req, self.features, self.job, self.understand = req, features, job, understand
         self.meaning = meaning
+        self.spoken = ""  # what the rider said, without "Orion" (their own words for the card)
         self.min_confidence = min_confidence
         self.lang = req.lang
         self.ctx = req.context or Context()
@@ -91,7 +95,8 @@ class _Turn:
             profile_update: dict | None = None) -> TurnResponse:
         if end:
             pending = None
-        phone_ctl = bool(action and action.type in ("answer_call", "reject_call"))  # no app opens: no hand-off card
+        # no hand-off card for these: nothing to "open again" ("मैप बंद कर दिया" next to "Maps खोलें" was wrong)
+        phone_ctl = bool(action and action.type in ("answer_call", "reject_call", "close_maps", "close_app", "open_app"))
         if screen is None:
             screen = "confirm" if pending and pending.ask == "confirm" else ("handoff" if action and not phone_ctl else "listening")
         if card and self.req.lock_lang:
@@ -193,8 +198,34 @@ class _Turn:
             return self.ask("askWhat", Pending(ask="request"))
         if woke and rest:
             text = rest  # "Orion, ghar chalo": the assistant's name is never part of the request ("Orion Mall" stays)
+        self.spoken = text
         self.lang = self.reply_lang(text)
         p = self.ctx.pending
+        # Checks before any AI (never while dictating a message, in an SOS / crash check, or while the phone rings):
+        free = not (p and (p.ask == "message" or p.intent in _SAFETY_INTENTS or p.intent == "incoming_call"))
+        if free and rules.is_negated(text):  # "मम्मी को कॉल मत करना", "मैप बंद मत करो": never do it
+            self.intent = {"intent": "cancel"}
+            return self.control("cancel")
+        if free and rules.is_other_accident(text):  # "किसी का एक्सीडेंट हुआ है सामने": not the rider's own SOS
+            return self.accident_ahead()
+        if free and not (p and p.ask not in ("request", "confirm")):
+            if rules.is_unwell(text):  # "मुझे चक्कर आ रहा है": stop and rest; help is one word away
+                self.intent = {"intent": "unwell"}
+                return self.say("unwell", end=True)
+            if rules.out_of_scope(text):  # music, weather, reminders: say we can't, not "didn't understand"
+                self.intent = {"intent": "out_of_scope"}
+                return self.ask("cantDoYet", Pending(ask="request"))
+        if free and rules.power_off(text):  # "Orion, band ho jao" / "DriveSafe band karo": switch DriveSafe OFF
+            self.intent = {"intent": "end"}
+            return self.control("end")
+        if free and rules.come_back(text):  # "Orion, wapas aao" / "DriveSafe kholo": DriveSafe to the front
+            self.intent = {"intent": "come_back"}
+            act = Action(type="close_app", label="DriveSafe", web_url="", android_uri="", auto=True)
+            return self.say("backHere", action=act, end=True)
+        if free:  # "maps band karo" / "exit navigation" / "मैप बंद करो": close that feature
+            target = rules.close_target(text, bool(self.ctx.navigating))
+            if target:
+                return self.close_feature(target)
         ctl = rules.control(text)  # stop / cancel / repeat never wait for the model
         if ctl:
             self.intent = {"intent": ctl}
@@ -307,6 +338,34 @@ class _Turn:
         self.intent = u
         return u
 
+    def open_app(self, app: str) -> TurnResponse:
+        """'Orion, WhatsApp kholo': the phone opens it at once (opening an app changes nothing, so no yes / no card);
+        not installed -> its Play Store page."""
+        info = L.APPS[app]
+        self.intent = {"intent": "open_app", "app": app}
+        self.highlight = info["label"]
+        store = f"https://play.google.com/store/apps/details?id={info['pkg']}"
+        act = Action(type="open_app", label=info["label"], web_url=store, android_uri="", fallback_url=store,
+                     app_package=info["pkg"], auto=True)
+        return self.say("appOpening", {"app": info["label"]}, action=act, end=True)
+
+    def accident_ahead(self) -> TurnResponse:
+        """Someone else's accident: open the 112 dial screen for the rider to tap. Never dials by itself, never the
+        rider's own SOS (that would alarm their family)."""
+        self.intent = {"intent": "accident_ahead"}
+        self.lang = self.kept_lang()
+        act = Action(type="call", label="112", web_url="tel:112", android_uri="tel:112", phone="112", auto=False)
+        return self.say("accidentAhead", action=act, end=True)
+
+    def close_feature(self, target: str) -> TurnResponse:
+        """Close Maps (ends the navigation) or the app DriveSafe opened, and come back to DriveSafe."""
+        self.intent = {"intent": "close_maps" if target == "maps" else "close_app"}
+        self.ctx = self.ctx.model_copy(update={"navigating": None})  # no route any more: the next place asks "चलें?"
+        act = Action(type="close_maps" if target == "maps" else "close_app", label="Maps" if target == "maps" else "app",
+                     web_url="", android_uri="", auto=True)
+        key = "appClosed" if target != "maps" else ("mapsBack" if self.req.maps_helper is False else "mapsClosed")
+        return self.say(key, action=act, end=True)
+
     def control(self, ctl: str) -> TurnResponse:
         if ctl == "end":
             return self.say("ending", end=True)
@@ -346,15 +405,27 @@ class _Turn:
     def decide(self, u: dict) -> TurnResponse:
         u = combine_instructions(u)
         intent = u["intent"]
+        if self.ctx.navigating and intent in ("search_nearby", "directions") and rules.on_the_way(self.spoken):
+            stop = u.get("query") or next(iter(u.get("stops") or []), None)
+            if stop and not (intent == "directions" and u.get("destination")):  # "रास्ते में पेट्रोल पंप": same route, one stop
+                return self.route({**u, "intent": "directions", "destination": self.ctx.navigating, "stops": [stop],
+                                   "query": None}, changed=True)
         if intent in _ROUTE_INTENTS:
             return self.route(u, changed=intent == "change_destination")
         if intent == "open_maps":  # open Maps, then keep listening: the rider can say a place next
             return self.say("mapsOpened", action=actions.open_maps(), pending=Pending(ask="destination", intent="directions"))
+        if intent == "show_place" and u.get("destination") and (
+                rules.mentions_nearby(self.spoken) or places.kind_of(u["destination"])):
+            # "जवळ दवाखाना कुठे आहे", "ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆ ಎಲ್ಲಿದೆ", "हॉस्पिटल कहाँ है": the nearest one, not one place by that name
+            intent, u = "search_nearby", {**u, "intent": "search_nearby", "query": u["destination"], "destination": None}
+            self.intent = {**self.intent, "intent": "search_nearby", "query": u["query"], "destination": None}
         if intent == "search_nearby":
             if not u["query"]:
                 return self.ask("askQuery", Pending(ask="query", intent="search_nearby"))
-            self.highlight = u["query"]
-            return self.say("searching", {"query": u["query"]}, action=actions.search_nearby(u["query"]), end=True)
+            name = places.spoken_kind(u["query"], self.spoken or u["query"], self.lang)  # "अस्पताल", never "hospital"
+            self.highlight = name
+            return self.say("searching", {"query": name},
+                            action=actions.search_nearby(places.maps_query(u["query"], self.prof.city), name), end=True)
         if intent == "show_place":
             return self.show_place(u)
         if intent == "traffic":
@@ -366,6 +437,9 @@ class _Turn:
         if intent == "message":
             return self.message(u) if self.features.get("telegram") else self.ask("onlyMaps", Pending(ask="destination", intent="directions"))
         if intent == "open_app":
+            app = u.get("app") or rules.find_app(self.spoken)
+            if app:
+                return self.open_app(app)
             return self.ask("notYet" if self.features.get("call") else "onlyMaps", Pending(ask="request"))
         if intent in ("greeting", "yes"):
             return self.ask(self.question_key(), self.ctx.pending or Pending(ask="request"))
@@ -570,6 +644,18 @@ class _Turn:
         return self.say("routeInfo", {"place": said},
                         action=actions.directions(place, said, self._mode(u), navigate=False), end=True)
 
+    def _riders_words(self, said: str) -> str:
+        """The card shows the place as the rider said it ("कोरामंगला", "Silk Board"), not the AI's own spelling
+        ("कौरमंगला", "silk board"), when both sound the same. Maps still gets the AI's form via resolve()."""
+        mine = rules.extract_place(self.spoken) if self.spoken else ""
+        at = self.req.text.lower().find(mine.lower()) if mine else -1
+        if at >= 0:  # the "Orion" step lower-cases the text: take the rider's own capitals ("Silk Board")
+            mine = self.req.text[at:at + len(mine)]
+        if not mine or mine == said:
+            return said
+        a, b = "".join(sound_key(w) for w in normalize(mine).split()), "".join(sound_key(w) for w in normalize(said).split())
+        return mine if a and b and SequenceMatcher(None, a, b).ratio() >= 0.75 else said
+
     def resolve(self, dest: str) -> tuple[str | None, str, str]:
         """(what Maps should search, how we say it, kind). kind: spoken | customer | pickup | home | saved.
         When it cannot be resolved: (None, reply_key, kind)."""
@@ -589,7 +675,9 @@ class _Turn:
         for saved in self.prof.places:
             if normalize(saved.name) == n:
                 return saved.address, saved.name, "saved"
-        return actions.with_city(dest, self.prof.city), dest, "spoken"
+        # Maps gets kinds in English and known places in Latin letters ("कोरमंगला" -> "Koramangala"); we say it as heard
+        said = self._riders_words(dest) if self.by == "llm" else dest
+        return actions.with_city(places.maps_query(dest, self.prof.city), self.prof.city), said, "spoken"
 
     # =============== v2: calls ===============
     def contacts(self) -> list[Contact]:
@@ -655,6 +743,10 @@ class _Turn:
                         card=Card(icon="telegram", title=c.name, subtitle=f"“{message}”", question=q, hint=YES_NO_HINT))
 
     def call(self, u: dict) -> TurnResponse:
+        digits = re.sub(r"\D", "", u.get("contact") or "")
+        if re.fullmatch(r"(91)?[6-9]\d{9}", digits):  # "9876543210 पर कॉल करो": that number (still asks हाँ first)
+            phone = "+91" + digits[-10:]
+            return self._confirm_contact("call", Contact(name=pretty_phone(phone), phone=phone), None)
         step = self._contact_step("call", u.get("contact"))
         return step if isinstance(step, TurnResponse) else self._confirm_contact("call", step, None)
 

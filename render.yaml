@@ -21,13 +21,14 @@ services:
       - key: RELEASE
         value: v2
       # a public address: keep the daily spend small (the API also limits each device to 60 requests a minute)
+      # demo week (5 phones): raised; each call is one 2-4 s sentence. Lower again after the finale.
       - key: LIMIT_SARVAM_STT_CALLS_PER_DAY
-        value: "300"
+        value: "1200"
       - key: LIMIT_SARVAM_TTS_CHARS_PER_DAY
-        value: "60000"
+        value: "100000"
       - key: LIMIT_GROQ_STT_CALLS_PER_DAY
-        value: "300"
+        value: "1000"
       - key: LIMIT_GROQ_LLM_CALLS_PER_DAY
-        value: "500"
+        value: "1500"
       - key: LIMIT_WISPR_STT_CALLS_PER_DAY
         value: "300"

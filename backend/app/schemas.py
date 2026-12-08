@@ -95,11 +95,13 @@ class TurnRequest(BaseModel):
     noise: Literal["quiet", "noisy", "loud"] = Field(
         default="quiet", description="How far the voice stood above the road, measured by the recorder. In noise "
                                      'DriveSafe asks the rider to speak up instead of only saying "didn\'t understand"')
+    maps_helper: bool | None = Field(default=None, description="The app: is the Maps helper (accessibility) switched on? "
+                                     "Off = 'maps band karo' can bring DriveSafe forward but not stop Google's navigation")
 
 
 class Action(BaseModel):
     type: Literal["directions", "route_preview", "open_maps", "search", "show_place", "traffic", "call", "message", "ride",
-                  "answer_call", "reject_call", "sos", "read_calls"]
+                  "answer_call", "reject_call", "sos", "read_calls", "close_maps", "close_app", "open_app"]
     label: str
     web_url: str = Field(description="Open this on the website (Maps URL, tel:, t.me link)")
     android_uri: str = Field(description="Android Intent.ACTION_VIEW: google.navigation: / geo: / tel: / t.me / Maps URL")

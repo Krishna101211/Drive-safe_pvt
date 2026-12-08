@@ -58,7 +58,7 @@ export type TurnContext = { pending: Pending | null; last_reply: string | null; 
 
 export type Action = {
   type: 'directions' | 'route_preview' | 'open_maps' | 'search' | 'show_place' | 'traffic' | 'call' | 'message' | 'ride'
-    | 'answer_call' | 'reject_call' | 'sos' | 'read_calls';
+    | 'answer_call' | 'reject_call' | 'sos' | 'read_calls' | 'close_maps' | 'close_app' | 'open_app';
   /** sos: who gets the location SMS (all) and the call (first). Empty = the 112 dial screen opens */
   contacts?: Contact[];
   /** sos: seconds the phone waits before sending, so the rider can still say ना. 0 = now */
@@ -85,6 +85,8 @@ export type Action = {
 };
 
 export type TurnRequest = {
+  /** the app: is the Maps helper (accessibility) on? off = "maps band karo" can't stop Google's navigation */
+  maps_helper?: boolean | null;
   /** "incoming_call" (Android): the phone rings; crash = the phone felt a hard fall; sos_fired = the phone sent the
    * SOS by itself (nobody answered) */
   event?: 'start' | 'utterance' | 'incoming_call' | 'crash' | 'sos_fired' | 'call_info';

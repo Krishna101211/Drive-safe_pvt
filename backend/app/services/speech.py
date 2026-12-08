@@ -107,6 +107,47 @@ class SpeechService:
             return res
         raise Unavailable("all_failed", tried)
 
+    # ---------- self-test: are both keys working? ----------
+    async def selftest(self) -> dict[str, dict]:
+        """Sarvam speaks one sentence, then Sarvam AND Groq speech-to-text each transcribe it: proves every speech key
+        works, even the backup that only runs when Sarvam fails. Budgeted like real calls; no key is ever returned."""
+        out: dict[str, dict] = {}
+        wav = None
+
+        async def run(name: str, budget: str, call):
+            if not self.usage.try_consume(budget):
+                out[name] = {"ok": False, "detail": "daily budget used"}
+                return None
+            t0 = time.perf_counter()
+            try:
+                res = await call()
+            except ProviderError as e:
+                out[name] = {"ok": False, "detail": e.reason, "ms": _ms(t0)}
+                return None
+            out[name] = {"ok": True, "ms": _ms(t0)}
+            return res
+
+        sentence = "नमस्ते, मुझे कोरमंगला जाना है"
+        if self.sarvam is None:
+            out["sarvam_voice"] = out["sarvam_stt"] = {"ok": False, "detail": "key not set"}
+        else:
+            wav = await run("sarvam_voice", "sarvam_tts_chars", lambda: self.sarvam.speak(sentence, "hi-IN"))  # type: ignore[union-attr]
+        c = codes("hi")
+        if wav and self.sarvam is not None:
+            r = await run("sarvam_stt", "sarvam_stt_calls",
+                          lambda: self.sarvam.transcribe(wav, "audio/wav", c["sarvam"], c["sarvam_mode"], []))  # type: ignore[union-attr]
+            if r is not None:
+                out["sarvam_stt"]["detail"] = r.text[:60]
+        if self.groq is None:
+            out["groq_stt"] = {"ok": False, "detail": "key not set"}
+        elif wav:
+            r = await run("groq_stt", "groq_stt_calls", lambda: self.groq.transcribe(wav, "audio/wav", None, ""))  # type: ignore[union-attr]
+            if r is not None:
+                out["groq_stt"]["detail"] = r.text[:60]
+        else:
+            out["groq_stt"] = {"ok": False, "detail": "no test audio (Sarvam voice failed)"}
+        return out
+
     # ---------- text -> speech ----------
     def tts_ready(self) -> bool:
         return self.sarvam is not None and self.s.tts_provider == "sarvam"

@@ -53,8 +53,9 @@ class Settings:
     sarvam_tts_model: str = "bulbul:v4-flash"
     groq_stt_model: str = "whisper-large-v3-turbo"
     groq_llm_model: str = "openai/gpt-oss-20b"
-    # when the main model is rate-limited (free tier: ~8k tokens a minute PER MODEL), these answer instead, in order
-    groq_llm_backups: tuple[str, ...] = ("llama-3.3-70b-versatile", "llama-3.1-8b-instant")
+    # when the main model is rate-limited (free tier: ~8k tokens a minute PER MODEL), these answer instead, in order.
+    # Checked live with /api/v1/selftest on 8 Dec 2026 (Groq retired the Llama 3.x models: they answered 404).
+    groq_llm_backups: tuple[str, ...] = ("openai/gpt-oss-120b", "qwen/qwen3.8-27b")
 
     # daily budgets (reset at midnight IST). Protect the free tiers / credits.
     limits: dict[str, int] = field(default_factory=lambda: {
@@ -83,7 +84,8 @@ class Settings:
             tts_provider=_str("TTS_PROVIDER", "sarvam").lower(),
             nlu_llm=_bool("NLU_LLM_FALLBACK", True),
             nlu_meaning=_bool("NLU_MEANING", True),
-            groq_llm_backups=_list("GROQ_LLM_BACKUPS", "llama-3.3-70b-versatile,llama-3.1-8b-instant"),
+            groq_llm_model=_str("GROQ_LLM_MODEL", "openai/gpt-oss-20b"),  # switch without a code change if Groq retires it
+            groq_llm_backups=_list("GROQ_LLM_BACKUPS", "openai/gpt-oss-120b,qwen/qwen3.8-27b"),
             limits={
                 "sarvam_stt_calls": _int("LIMIT_SARVAM_STT_CALLS_PER_DAY", 150),
                 "sarvam_tts_chars": _int("LIMIT_SARVAM_TTS_CHARS_PER_DAY", 3000),

@@ -44,11 +44,31 @@ export async function getConfig(): Promise<ServerConfig | null> {
   }
 }
 
+/**
+ * One random id per install, sent as X-Device-Id: the server limits requests per PHONE, so five phones on one Wi-Fi
+ * (one public IP, e.g. a demo hall) do not share one limit. Random, not tied to the person or the phone's hardware.
+ */
+let deviceIdCache = '';
+export function deviceId(): string {
+  if (deviceIdCache) return deviceIdCache;
+  try {
+    deviceIdCache = localStorage.getItem('ds-device-id') ?? '';
+    if (!deviceIdCache) {
+      deviceIdCache = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+      localStorage.setItem('ds-device-id', deviceIdCache);
+    }
+  } catch {
+    deviceIdCache ||= Math.random().toString(16).slice(2, 14); // no storage (private mode / tests): one id per session
+  }
+  return deviceIdCache;
+}
+const withDevice = (h: Record<string, string> = {}) => ({ ...h, 'x-device-id': deviceId() });
+
 /** Text -> reply + action. Free: rules run on our server; the LLM is only used when rules fail. */
 export async function postTurn(body: TurnRequest): Promise<TurnResponse> {
   const r = await fetch(`${API_BASE}/api/v1/turn`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: withDevice({ 'content-type': 'application/json' }),
     body: JSON.stringify(body),
   });
   return json<TurnResponse>(r);
@@ -78,7 +98,7 @@ export async function postTranscribe(clip: Blob, lang: Lang, keyterms: string[],
   if (opts.engine) form.append('engine', opts.engine);
   if (keyterms.length) form.append('keyterms', JSON.stringify(keyterms));
   if (city) form.append('city', city);
-  const r = await fetch(`${API_BASE}/api/v1/transcribe`, { method: 'POST', body: form, signal });
+  const r = await fetch(`${API_BASE}/api/v1/transcribe`, { method: 'POST', body: form, signal, headers: withDevice() });
   return json<TranscribeResult>(r);
 }
 
@@ -86,7 +106,7 @@ export async function postTranscribe(clip: Blob, lang: Lang, keyterms: string[],
 export async function postSpeak(text: string, lang: Lang): Promise<Blob> {
   const r = await fetch(`${API_BASE}/api/v1/speak`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: withDevice({ 'content-type': 'application/json' }),
     body: JSON.stringify({ text, lang }),
   });
   if (!r.ok) throw new ApiError(r.status, 'speak');
@@ -118,7 +138,7 @@ export async function getSetup(lang: Lang, platform: 'web' | 'android'): Promise
 export async function postSetupAnswer(step: 'language' | 'vehicle' | 'city', text: string, lang: Lang): Promise<SetupResult> {
   const r = await fetch(`${API_BASE}/api/v1/setup/answer`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: withDevice({ 'content-type': 'application/json' }),
     body: JSON.stringify({ step, text, lang }),
   });
   return json<SetupResult>(r);

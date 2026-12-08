@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DriveSafe Orion internals</title>
+<meta name="claude:search" content="A technical explainer of the DriveSafe Orion voice assistant, drawn as a metro line: each station is one layer a spoken command passes through, from the phone microphone to the server, the AI services and back. It covers models, fallbacks, token use, the tech stack and why, data and privacy, noise and accent handling, a scale-up plan, jury preparation, networking questions and speaking tips. Similar to an engineering design document or system architecture guide.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&family=Noto+Sans+Devanagari:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineering explainer the team reads before the finale and interviews
+   IDEA a metro map: one spoken command rides one line through stations on the phone, our server and the AI services
+   PICTURE the full line across three zones, then a vertical "fallback line" for understanding
+   COLOUR white; blue = phone, red = our server, amber = outside AI services, green = safety/fallback; night #0e1116
+   TYPE Figtree 800 titles + Figtree text, Noto Sans Devanagari for Hindi
+   LAYOUT title across the top, the line map full width beneath, then one band per layer with text beside its figures */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#111418,#e9ecf1);--mute:light-dark(#5a6270,#9aa3b2);--rule:light-dark(#e3e6eb,#262c36);--panel:light-dark(#f5f7fa,#151a22);--red:#e6261f;--blue:#0a5cff;--amber:#ffb400;--green:#00a05a;--blue-t:light-dark(#eaf1ff,#0f1b33);--red-t:light-dark(#fdecec,#2a1414);--amber-t:light-dark(#fff6dd,#2a2210)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Figtree,"Noto Sans Devanagari",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:800;line-height:1.08;letter-spacing:-.02em;margin:0 0 .5em;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(26px,3.2vw,36px)}
+h3{font-size:19px;letter-spacing:-.01em;margin-top:1.2em}
+p{margin:0 0 .9em;max-width:70ch}
+.lede{font-size:19px;max-width:62ch}
+.mute{color:var(--mute)}
+.hi{font-family:"Noto Sans Devanagari",Figtree,sans-serif}
+code{font-size:.9em;background:var(--panel);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+nav.scroll{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:3px solid var(--ink);display:flex;gap:4px;overflow-x:auto;padding:8px max(5vw,16px)}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;font-weight:600;font-size:14px;padding:10px 12px;border-radius:999px;min-height:44px;display:flex;align-items:center;gap:8px}
+nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--panel);outline:none}
+nav.scroll i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.zone{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;margin:10px 0 0}
+.zone span{display:flex;align-items:center;gap:8px}
+.zone b{width:28px;height:8px;border-radius:4px;display:inline-block}
+figure{margin:18px 0 0}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:80ch}
+.map{overflow-x:auto;border-top:3px solid var(--ink);border-bottom:1px solid var(--rule);padding:8px 0}
+.map svg{display:block;width:100%;min-width:860px;height:auto}
+svg text{font-family:Figtree,"Noto Sans Devanagari",sans-serif;paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:start}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:12px;margin:16px 0}
+.fact{border-top:4px solid var(--c,var(--ink));padding-top:8px}
+.fact strong{display:block;font-size:clamp(24px,3vw,32px);font-weight:800;line-height:1.1;white-space:nowrap}
+.fact span{font-size:14px;color:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--rule)}
+th{font-size:13px;color:var(--mute);font-weight:600;border-bottom:2px solid var(--ink)}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.t-built{background:color-mix(in srgb,var(--green) 18%,transparent);color:light-dark(#00703f,#5fd39a)}
+.t-check{background:color-mix(in srgb,var(--amber) 25%,transparent);color:light-dark(#8a5a00,#ffcf5c)}
+.t-not{background:color-mix(in srgb,var(--red) 16%,transparent);color:light-dark(#b01a14,#ff8a84)}
+.line{border-left:6px solid var(--c,var(--blue));padding:4px 0 4px 18px;margin:14px 0}
+.line h3{margin-top:0}
+.panel{background:var(--panel);border-radius:10px;padding:16px 18px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+ul{margin:.2em 0 1em;padding-left:1.2em}
+li{margin:.25em 0}
+.sec-title{display:flex;align-items:center;gap:14px}
+.sec-title i{flex:none;width:34px;height:34px;border-radius:50%;border:7px solid var(--c);background:var(--bg)}
+.juror{border-top:1px solid var(--rule);padding:14px 0}
+.juror h3{margin:0 0 4px}
+details{border-top:1px solid var(--rule);padding:10px 0}
+summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+footer{border-top:3px solid var(--ink)}
+@media(max-width:900px){.cols,.grid3,.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0 3px 8em;text-align:start}.stack td::before{content:attr(data-l);float:left;width:7.5em;margin-left:-8em;color:var(--mute);font-size:12px}.stack td:empty{display:none}}
+</style>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+<h1>How DriveSafe hears, understands and acts</h1>
+<p class="lede">One spoken sentence rides one line: it starts on the rider's phone, crosses to our server, touches outside AI services only where it must, and comes back as an action and a voice. Every station has a fallback, so the demo works even when an AI service is busy.</p>
+<div class="zone"><span><b style="background:var(--blue)"></b>On the phone</span><span><b style="background:var(--red)"></b>Our server (FastAPI on Render)</span><span><b style="background:var(--amber)"></b>Outside AI services</span><span><b style="background:var(--green)"></b>Safety and fallbacks</span></div>
+</div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+<a href="#map"><i style="background:var(--ink)"></i>The line</a>
+<a href="#phone"><i style="background:var(--blue)"></i>1 Phone</a>
+<a href="#stt"><i style="background:var(--red)"></i>2 Speech to text</a>
+<a href="#nlu"><i style="background:var(--amber)"></i>3 Understanding</a>
+<a href="#dialog"><i style="background:var(--green)"></i>4 Decide and act</a>
+<a href="#stack"><i style="background:var(--ink)"></i>Stack and why</a>
+<a href="#data"><i style="background:var(--blue)"></i>Data and privacy</a>
+<a href="#accent"><i style="background:var(--red)"></i>Accent and noise</a>
+<a href="#scale"><i style="background:var(--amber)"></i>Scaling up</a>
+<a href="#jury"><i style="background:var(--green)"></i>The jury</a>
+<a href="#people"><i style="background:var(--ink)"></i>Meeting people</a>
+</nav>
+
+<section class="band" id="map">
+<div class="wrap">
+<h2>The whole line, station by station</h2>
+<p>Read left to right along the top for what the rider says, then right to left along the bottom for what comes back. Amber branches are the only places we pay an outside service, and each has a backup.</p>
+<figure>
+<div class="map">
+<svg viewBox="0 0 1000 380" role="img" aria-label="A spoken command goes from the phone microphone through noise handling, voice detection and the Orion spotter, to the server's audio gate, speech to text, name check, understanding and confirm step, then returns as a spoken reply and an action on the phone.">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<rect x="0" y="0" width="330" height="380" fill="var(--blue-t)"/>
+<rect x="330" y="0" width="670" height="380" fill="var(--red-t)"/>
+<text x="16" y="26" font-size="13" font-weight="800" fill="var(--blue)">ON THE PHONE</text>
+<text x="346" y="26" font-size="13" font-weight="800" fill="var(--red)">OUR SERVER</text>
+<!-- spurs to outside services -->
+<g stroke="var(--amber)" stroke-width="7" fill="none" stroke-linecap="round">
+<path d="M520 150 V78"/><path d="M720 150 V78"/><path d="M620 270 V330"/>
+</g>
+<g fill="var(--bg)" stroke="var(--amber)" stroke-width="5">
+<circle cx="520" cy="70" r="9"/><circle cx="720" cy="70" r="9"/><circle cx="620" cy="338" r="9"/>
+</g>
+<g font-size="12.5" fill="currentColor" text-anchor="middle">
+<text x="520" y="48" font-weight="700">Sarvam · Whisper</text>
+<text x="720" y="48" font-weight="700">Groq AI models</text>
+<text x="620" y="366" font-weight="700">Sarvam voice</text>
+</g>
+<!-- main line -->
+<path d="M50 150 H880 L930 200 V220 L880 270 H70" stroke="var(--ink)" stroke-width="9" fill="none" stroke-linejoin="round"/>
+<path d="M50 150 H330" stroke="var(--blue)" stroke-width="9"/>
+<path d="M330 270 H70" stroke="var(--blue)" stroke-width="9"/>
+<path d="M330 150 H880 L930 200 V220 L880 270 H330" stroke="var(--red)" stroke-width="9" fill="none" stroke-linejoin="round"/>
+<g fill="var(--bg)" stroke-width="5">
+<circle cx="60" cy="150" r="11" stroke="var(--blue)"/><circle cx="160" cy="150" r="11" stroke="var(--blue)"/><circle cx="260" cy="150" r="11" stroke="var(--blue)"/>
+<circle cx="420" cy="150" r="11" stroke="var(--red)"/><circle cx="520" cy="150" r="11" stroke="var(--red)"/><circle cx="620" cy="150" r="11" stroke="var(--red)"/><circle cx="720" cy="150" r="11" stroke="var(--red)"/><circle cx="830" cy="150" r="11" stroke="var(--green)"/>
+<circle cx="760" cy="270" r="11" stroke="var(--red)"/><circle cx="620" cy="270" r="11" stroke="var(--red)"/><circle cx="240" cy="270" r="11" stroke="var(--blue)"/><circle cx="90" cy="270" r="11" stroke="var(--blue)"/>
+</g>
+<g font-size="13" fill="currentColor" text-anchor="middle" font-weight="700">
+<text x="60" y="185">Mic</text><text x="160" y="185">Silero voice</text><text x="260" y="185">"Orion" by</text>
+<text x="420" y="185">Audio gate</text><text x="520" y="185">Speech → text</text><text x="620" y="185">Name check</text><text x="720" y="185">Understand</text><text x="830" y="185">Confirm</text>
+<text x="760" y="305">Reply text</text><text x="620" y="305">Voice</text><text x="240" y="305">Action</text><text x="90" y="305">Rider hears</text>
+</g>
+<g font-size="11.5" fill="var(--mute)" text-anchor="middle">
+<text x="60" y="201">noise suppressor</text><text x="160" y="201">adaptive pause</text><text x="260" y="201">sound, 5 MB</text>
+<text x="420" y="201">drops silence</text><text x="520" y="201">places fixed by sound</text><text x="620" y="201">"Orion" required</text><text x="720" y="201">rules · AI · meaning</text><text x="830" y="201">"Orion हाँ"</text>
+<text x="760" y="321">rider's language</text><text x="240" y="321">Maps · call · SMS</text><text x="90" y="321">and sees the card</text>
+</g>
+<g color="var(--mute)"><path d="M346 128 H400" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/><text x="373" y="120" font-size="11.5" fill="currentColor" text-anchor="middle">16 kHz WAV</text>
+<path d="M314 292 H268" stroke="currentColor" stroke-width="1.5" marker-end="url(#ar)"/><text x="292" y="342" font-size="11.5" fill="currentColor" text-anchor="middle">JSON: reply, card, action</text></g>
+</svg>
+</div>
+<figcaption>The command path in DriveSafe today. Bottom-line stations run on the way back. Every amber branch has a backup: Sarvam ⇄ Groq Whisper for speech, three Groq models then rules then the meaning layer for understanding, and the phone's own voice if Sarvam's voice fails.</figcaption>
+</figure>
+<div class="facts">
+<div class="fact" style="--c:var(--blue)"><strong>0.85 s</strong><span>silence ends a sentence (1.5 s after only the name)</span></div>
+<div class="fact" style="--c:var(--red)"><strong>~800</strong><span>tokens into the AI per sentence, ≤300 out</span></div>
+<div class="fact" style="--c:var(--amber)"><strong>3 + 2</strong><span>AI models, then rules, then meaning</span></div>
+<div class="fact" style="--c:var(--green)"><strong>266 MB</strong><span>server memory with everything loaded (limit 512)</span></div>
+<div class="fact" style="--c:var(--ink)"><strong>4 + mix</strong><span>Hindi, Marathi, English, Kannada, Hinglish</span></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="phone" style="background:var(--blue-t)">
+<div class="wrap cols">
+<div>
+<div class="sec-title" style="--c:var(--blue)"><i></i><h2>1 · On the phone: hear only the rider</h2></div>
+<p>The Android app is a React screen inside Capacitor, plus our own Java code for everything a web page cannot do. It records inside DriveSafe's foreground service, so it keeps listening behind Google Maps, and a floating Orion bubble shows over Maps.</p>
+<div class="line" style="--c:var(--blue)"><h3>Noise suppressor</h3><p>Android's built-in <code>NoiseSuppressor</code> on the mic (Bluetooth headset mic when connected).</p></div>
+<div class="line" style="--c:var(--blue)"><h3>Voice detector + Silero</h3><p>Our loudness detector learns the road's noise floor; Silero VAD (0.6 MB neural network via sherpa-onnx) scores every 32 ms "is this a human voice?". A fan, wind or truck never starts or keeps a sentence; a clip with under 200 ms of real voice is never uploaded, so it costs nothing.</p></div>
+<div class="line" style="--c:var(--blue)"><h3>Adaptive end of sentence</h3><p>0.85 s of silence ends a full sentence. If the rider has said under 1 s ("Orion…" and then thinking), it waits 1.5 s, so a pause after the name never cuts the command.</p></div>
+<div class="line" style="--c:var(--blue)"><h3>"Orion" heard in the sound</h3><p>A 5 MB keyword model (zipformer, sherpa-onnx) listens to the first 2 s of each clip. On its own it is not trusted (it also fires on "Orient"); it only loosens the text check.</p></div>
+</div>
+<div>
+<div class="panel">
+<h3 style="margin-top:0">Why on the phone</h3>
+<ul>
+<li>Silence and noise never leave the phone: no upload, no API bill, no false replies.</li>
+<li>Works the same on Wi-Fi or 4G; only real speech is sent (16 kHz mono WAV).</li>
+<li>If a model can't load on an old phone, the app falls back to the loudness detector by itself.</li>
+</ul>
+<h3>Numbers</h3>
+<table><tbody>
+<tr><td>APK size (both CPU types)</td><td class="n">37 MB</td></tr>
+<tr><td>Silero model</td><td class="n">0.6 MB</td></tr>
+<tr><td>"Orion" spotter</td><td class="n">5 MB</td></tr>
+<tr><td>Longest sentence</td><td class="n">8 s</td></tr>
+<tr><td>Kept before speech starts</td><td class="n">0.4 s</td></tr>
+</tbody></table>
+<h3>Wispr Flow</h3>
+<p>With the Wispr switch on, DriveSafe takes words from the Wispr Flow keyboard instead of its own mic (typed text counts as deliberate, no "Orion" needed). With a Wispr API key, the server can also use Wispr as a speech engine.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="stt">
+<div class="wrap cols">
+<div>
+<div class="sec-title" style="--c:var(--red)"><i></i><h2>2 · Speech to text: two engines, one gate</h2></div>
+<p>The server first runs a free audio gate (silence and steady noise are rejected before any paid call). Then it tries engines in order until one answers.</p>
+<table class="stack"><thead><tr><th>Order</th><th>Engine</th><th>Why</th><th>Key</th></tr></thead><tbody>
+<tr><td>1</td><td>Sarvam <code>saaras:v4</code>, mode <code>codemix</code></td><td>Built for Indian languages and mixed speech; takes up to 50 "keyterms" (city places, contact names) to spell names right</td><td><code>SARVAM_API_KEY</code></td></tr>
+<tr><td>2</td><td>Groq <code>whisper-large-v3-turbo</code></td><td>Fast backup with a hint prompt; same Groq key as the AI models</td><td><code>GROQ_API_KEY</code></td></tr>
+<tr><td>opt.</td><td>Wispr Flow API</td><td>Goes first when the rider's Wispr switch is on and a key is set</td><td><code>WISPR_API_KEY</code></td></tr>
+<tr><td>last</td><td>Phone's own recogniser</td><td>If our server is unreachable</td><td>none</td></tr>
+</tbody></table>
+<h3>After the text comes back</h3>
+<ul>
+<li><b>Place names fixed by sound:</b> "सिवाजी नगर", "Hinjawadi" → Shivajinagar, Hinjewadi (only close, long matches).</li>
+<li><b>"Orion" checked:</b> exact spellings in Latin, Devanagari and Kannada, one letter off at the start of a sentence, two letters off if the phone also heard it.</li>
+</ul>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">"If we get a Whisper API key"</h3>
+<p>We already use Whisper: Groq hosts <code>whisper-large-v3-turbo</code> on our Groq key, as the backup engine. An OpenAI Whisper key would plug in the same way:</p>
+<ol>
+<li>A small <code>WhisperClient</code> beside <code>GroqClient</code> (the upload format is the same multipart call).</li>
+<li>Add its name to <code>STT_ORDER</code> (e.g. <code>sarvam,openai,groq</code>) and a daily budget.</li>
+<li>No app change: the phone only talks to our server.</li>
+</ol>
+<p><span class="tag t-not">Not built</span> About 30 lines; only worth it if it beats Sarvam on our recordings.</p>
+<h3>Daily budgets on Render</h3>
+<table><tbody>
+<tr><td>Sarvam speech-to-text</td><td class="n">300 calls</td></tr>
+<tr><td>Sarvam voice</td><td class="n">60,000 chars</td></tr>
+<tr><td>Groq Whisper</td><td class="n">300 calls</td></tr>
+<tr><td>Groq AI</td><td class="n">500 calls</td></tr>
+<tr><td>Per device</td><td class="n">60 / min</td></tr>
+</tbody></table>
+<p class="mute" style="font-size:14px">Reset at midnight IST. Set in <code>render.yaml</code>, so a public demo can't run up a bill.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="nlu" style="background:var(--amber-t)">
+<div class="wrap cols">
+<div>
+<div class="sec-title" style="--c:var(--amber)"><i></i><h2>3 · Understanding: a fallback line, not one model</h2></div>
+<p>Each sentence goes down this line until a station understands it. Safety and control words never wait for an AI; the AI is the best station, not the only one.</p>
+<figure>
+<svg viewBox="0 0 560 560" role="img" aria-label="Understanding falls through: instant rules, the main Groq model with a cache, two backup Groq models on rate limits, the rules with the phrase table, the meaning layer, then ask again." style="width:100%;max-width:560px;height:auto;color:var(--ink)">
+<defs><marker id="ar2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<path d="M60 30 V520" stroke="var(--ink)" stroke-width="9"/>
+<g fill="var(--bg)" stroke-width="5">
+<circle cx="60" cy="40" r="12" stroke="var(--green)"/><circle cx="60" cy="120" r="12" stroke="var(--amber)"/><circle cx="60" cy="200" r="12" stroke="var(--amber)"/><circle cx="60" cy="270" r="12" stroke="var(--amber)"/><circle cx="60" cy="350" r="12" stroke="var(--red)"/><circle cx="60" cy="430" r="12" stroke="var(--red)"/><circle cx="60" cy="510" r="12" stroke="var(--green)"/>
+</g>
+<g font-size="14" font-weight="700" fill="currentColor">
+<text x="88" y="38">Instant rules</text><text x="88" y="118">Groq gpt-oss-20b</text><text x="88" y="198">llama-3.3-70b</text><text x="88" y="268">llama-3.1-8b-instant</text><text x="88" y="348">Rules + phrase table</text><text x="88" y="428">Meaning layer (e5-small)</text><text x="88" y="508">Ask again</text>
+</g>
+<g font-size="12" fill="var(--mute)">
+<text x="88" y="56">stop, cancel, close Maps, SOS, settings</text><text x="88" y="136">JSON answer, cached by sentence</text><text x="88" y="216">only when the main model returns 429</text><text x="88" y="286">busy models rest up to 60 s</text><text x="88" y="366">"शो मी रूट टू" → "show me route to"</text><text x="88" y="446">kind of request by meaning, 7 ms</text><text x="88" y="526">8 s without "Orion", halves joined</text>
+</g>
+<g color="var(--green)" stroke="currentColor" stroke-width="2" fill="none"><path d="M360 40 H470" marker-end="url(#ar2)"/><path d="M360 120 H470" marker-end="url(#ar2)"/><path d="M360 200 H470" marker-end="url(#ar2)"/><path d="M360 270 H470" marker-end="url(#ar2)"/><path d="M360 350 H470" marker-end="url(#ar2)"/><path d="M360 430 H470" marker-end="url(#ar2)"/></g>
+<g font-size="12.5" font-weight="700" fill="var(--green)"><text x="478" y="44">act</text><text x="478" y="124">act</text><text x="478" y="204">act</text><text x="478" y="274">act</text><text x="478" y="354">act</text><text x="478" y="434">act</text></g>
+<g font-size="11.5" font-style="italic" fill="var(--red)"><text x="88" y="86">↓ not a rule</text><text x="88" y="166">↓ 429 busy</text><text x="88" y="242">↓ 429 busy</text><text x="88" y="318">↓ all busy or unsure</text><text x="88" y="398">↓ still unknown</text><text x="88" y="478">↓ not clearly one kind</text></g>
+</svg>
+<figcaption>What happens when a station can't answer. The demo script passes with every amber station switched off.</figcaption>
+</figure>
+</div>
+<div>
+<h3 style="margin-top:0">Token budget per sentence</h3>
+<table><tbody>
+<tr><td>Instructions (system prompt)</td><td class="n">~765 tokens</td></tr>
+<tr><td>The sentence + what was asked</td><td class="n">~40 tokens</td></tr>
+<tr><td>Answer cap (JSON)</td><td class="n">300 tokens</td></tr>
+<tr><td>Reasoning effort</td><td class="n">low</td></tr>
+<tr><td>Groq free tier, per model</td><td class="n">~8,000 tokens/min</td></tr>
+</tbody></table>
+<p>So one model handles roughly 6 to 8 sentences a minute; that is why three models share the load, and why an identical sentence is answered from the cache for free.</p>
+<h3>Why each station exists</h3>
+<ul>
+<li><b>AI first:</b> it understands phrasings nobody wrote rules for, and fills stops, avoid-tolls, contact and message in one JSON.</li>
+<li><b>Output is never trusted blindly:</b> unknown intents become "unknown", places are re-cleaned by the rules.</li>
+<li><b>Rules:</b> free, instant, and identical every time: the demo's safety net.</li>
+<li><b>Phrase table:</b> English spoken by a Hindi or Kannada rider arrives in Devanagari or Kannada letters; one table maps it back.</li>
+<li><b>Meaning layer:</b> multilingual-e5-small compares the sentence with 143 example sentences in 4 languages. It decides only the kind of request; the place still comes from the words, so it can never invent one. On a fresh test it ignored all chatter and was wrong once in 30 (still caught by the "हाँ" card).</li>
+</ul>
+<p><span class="tag t-built">Built</span> Model pinned by revision and checksum, pre-encoded when the server image builds.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="dialog">
+<div class="wrap">
+<div class="sec-title" style="--c:var(--green)"><i></i><h2>4 · Decide, confirm, act, speak</h2></div>
+<div class="grid3">
+<div class="line" style="--c:var(--green)"><h3>Confirm before acting</h3><p>Calls, messages and new routes show a card and wait for <span class="hi">"Orion हाँ"</span>. Exceptions, on purpose: changing the route while Maps is already guiding, answering a ringing call, and SOS.</p></div>
+<div class="line" style="--c:var(--green)"><h3>The server keeps nothing</h3><p>Each request carries its own context (the open question, the last reply, the route Maps is guiding). Any server instance can answer any turn, which is what makes scaling simple.</p></div>
+<div class="line" style="--c:var(--green)"><h3>Safety</h3><p>SOS on short distress ("बचाओ", "help me", "accident ho gaya"), never on "help me find a petrol pump". Location SMS to every emergency contact, then calls them in turn, then opens the 112 dial screen. It never dials 112 by itself.</p></div>
+</div>
+<h3>Actions on Android</h3>
+<table class="stack"><thead><tr><th>Request</th><th>What the phone does</th><th>Why this way</th></tr></thead><tbody>
+<tr><td>Route</td><td>Google Maps turn-by-turn (<code>google.navigation:</code>), "Koramangala, Bengaluru" in English</td><td>Maps searches English names most reliably; the screen keeps the rider's words</td></tr>
+<tr><td>Nearby</td><td>Maps search with the kind in English: hospital, school, pharmacy…</td><td>अस्पताल, हॉस्पिटल, दवाखाना, ಆಸ್ಪತ್ರೆ all become "hospital"</td></tr>
+<tr><td>Call</td><td><code>TelecomManager.placeCall</code>, on speaker unless a headset is on</td><td>Works while Maps is in front; opening the call screen from the background is blocked</td></tr>
+<tr><td>Message</td><td>SMS sent directly after "हाँ", else the composer</td><td>Hands stay on the handlebar</td></tr>
+<tr><td>Incoming call</td><td>"राहुल का कॉल है, उठाऊँ?" → answer or decline + SMS back</td><td>The ring is time-critical, so no name needed</td></tr>
+<tr><td>Close Maps</td><td>Presses Maps' own exit button, brings DriveSafe back</td><td>Needs the accessibility helper switched on once</td></tr>
+<tr><td>Crash</td><td>3.5 g hit or fall, then lying still 1.5 s → "आप ठीक हैं?" with 20 s countdown</td><td>A pothole is a hit but the ride carries on: no alarm</td></tr>
+</tbody></table>
+<p style="margin-top:12px">The reply is spoken by Sarvam <code>bulbul:v4-flash</code> in the rider's language; the same sentence is paid for once and then served from the database. If Sarvam's voice is down, the phone's own voice speaks.</p>
+</div>
+</section>
+
+<section class="band" id="stack" style="background:var(--panel)">
+<div class="wrap">
+<h2>The stack, and why we chose each piece</h2>
+<table class="stack"><thead><tr><th>Layer</th><th>We use</th><th>Why</th><th>Trade-off we accepted</th></tr></thead><tbody>
+<tr><td>Screen</td><td>React 19 + TypeScript + Vite 7</td><td>One codebase for the website and the app; fast builds; type safety across the API</td><td>A web view, not native UI</td></tr>
+<tr><td>App shell</td><td>Capacitor 8</td><td>Ships the same React screen as an Android app; we add Java only where needed</td><td>Two languages (TS + Java) in one app</td></tr>
+<tr><td>Native</td><td>Java plugin (calls, SMS, mic, headset, crash, overlay)</td><td>Background mic, Telecom, accessibility and sensors need Android APIs</td><td>Android only for now</td></tr>
+<tr><td>On-device AI</td><td>sherpa-onnx 2.0.3 (Silero VAD + keyword spotting)</td><td>One engine for both models, Apache-2.0, runs offline</td><td>+12 MB in the APK</td></tr>
+<tr><td>Server</td><td>Python FastAPI + Pydantic</td><td>Async calls to AI services; the request and response schemas double as the API contract</td><td>Python's speed is fine: the wait is the AI services</td></tr>
+<tr><td>Database</td><td>SQLAlchemy: SQLite now, Postgres by setting <code>DATABASE_URL</code></td><td>Zero setup for the demo; one line to move to Postgres</td><td>SQLite on Render's free disk resets on every deploy</td></tr>
+<tr><td>Meaning layer</td><td>onnxruntime + SentencePiece + multilingual-e5-small</td><td>Runs in 170 MB on a 0.1-CPU server</td><td>Decides the kind only, not the details</td></tr>
+<tr><td>Hosting</td><td>Docker on Render (free, Singapore)</td><td>Push to main = deployed; keys only in Render's settings</td><td>Sleeps after 15 min: first reply ~50 s</td></tr>
+<tr><td>Tests</td><td>pytest, vitest, JUnit</td><td>Every bug and phrasing becomes a test; the demo script is a test</td><td>No test on real rider audio yet</td></tr>
+</tbody></table>
+</div>
+</section>
+
+<section class="band" id="data">
+<div class="wrap cols">
+<div>
+<div class="sec-title" style="--c:var(--blue)"><i></i><h2>Data: what we keep, and why not history</h2></div>
+<div class="grid3" style="grid-template-columns:repeat(auto-fit,minmax(12em,1fr))">
+<div class="line" style="--c:var(--blue)"><h3>Stays on the phone</h3><ul><li>Contacts and emergency contacts</li><li>Settings, language, city</li><li>Audio until a real sentence is sent</li></ul></div>
+<div class="line" style="--c:var(--red)"><h3>In our database</h3><ul><li>Daily usage counters per service</li><li>AI answer cache (by sentence hash)</li><li>Voice cache: DriveSafe's own replies</li><li>Anonymous events: kind, language, intent, outcome, time taken</li></ul></div>
+<div class="line" style="--c:var(--green)"><h3>Never stored</h3><ul><li>Audio</li><li>What the rider said, as a history</li><li>Location (only inside an SOS message)</li></ul></div>
+</div>
+<p class="mute" style="font-size:14px">Be precise if asked: the caches can contain a name or place DriveSafe said back ("राहुल को कॉल करूँ?"). Contact names travel with a request to match a name and are not saved. Agree this one sentence as a team before the finale.</p>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">Why no user history, for now</h3>
+<ul>
+<li><b>Nothing needs it yet.</b> Each turn carries its own context; the server can forget everything.</li>
+<li><b>It is sensitive.</b> A rider's routes reveal home and work; contacts and calls are other people's data. India's DPDP Act 2023 asks for clear consent and a purpose for each piece kept.</li>
+<li><b>Less to protect.</b> No history means no history to leak, and simpler servers.</li>
+<li><b>Scaling.</b> A stateless server adds instances without moving data.</li>
+</ul>
+<h3>When we would add it</h3>
+<p>Opt-in only, on the phone first (frequent places, favourite contacts), and for fleets only counts per shift (hands-free actions, crash checks), never audio or words.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="accent" style="background:var(--red-t)">
+<div class="wrap">
+<h2>Accent, fluency and noise: what each fix does</h2>
+<table class="stack"><thead><tr><th>Problem</th><th>Fix</th><th>Where</th><th>Status</th></tr></thead><tbody>
+<tr><td>Fan, wind, traffic heard as speech</td><td>Silero VAD + noise floor + noise suppressor</td><td>Phone</td><td><span class="tag t-check">Check on phone</span></td></tr>
+<tr><td>Rider pauses after "Orion"</td><td>Waits 1.5 s after only a word, 0.85 s after a phrase</td><td>Phone</td><td><span class="tag t-check">Check on phone</span></td></tr>
+<tr><td>Sentence cut in half by a pause</td><td>Unclear half kept 8 s and joined to the next</td><td>App</td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>"Orion" spelled oddly (औरियन, Oreo)</td><td>One letter off at the start; two if heard in the sound</td><td>App + phone</td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>English in Devanagari ("टेक मी टू")</td><td>Phrase table back to English</td><td>Server</td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>Many ways to ask</td><td>AI, then rules, then meaning layer</td><td>Server</td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>Place names misheard</td><td>Keyterms to Sarvam; correction by sound; exact Bengaluru spellings</td><td>Server</td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>Hospital, school… in any pronunciation</td><td>23 kinds of place, 4 languages → English for Maps</td><td>Server</td><td><span class="tag t-built">Built</span></td></tr>
+<tr><td>Accuracy on real rider audio</td><td>Record 20 commands per language, score intent and wrong actions</td><td>Eval</td><td><span class="tag t-not">Not built</span></td></tr>
+</tbody></table>
+</div>
+</section>
+
+<section class="band" id="scale">
+<div class="wrap">
+<h2>Scaling up: what changes at each size</h2>
+<p>The server holds no state, so the first limits are cost and the free tiers, not computers.</p>
+<div class="grid3">
+<div class="line" style="--c:var(--blue)"><h3>Pilot · 50 riders</h3><ul><li>Paid always-on server (no 50 s wake-up)</li><li>Postgres instead of SQLite</li><li>Signed release APK, crash reporting</li><li>Real-audio eval set per language</li><li>Battery and data per hour measured</li></ul></div>
+<div class="line" style="--c:var(--red)"><h3>Fleet · 5,000 riders</h3><ul><li>Two or more server instances behind a load balancer</li><li>Shared cache and rate limits (e.g. Redis)</li><li>Paid Groq / Sarvam tiers, a budget per fleet</li><li>Fleet dashboard: riders safe, SOS, crash checks</li><li>Server region in India</li></ul></div>
+<div class="line" style="--c:var(--amber)"><h3>City · 1 lakh riders</h3><ul><li>Common commands understood on the phone (rules moved on-device)</li><li>On-phone speech for yes / no / stop (IndicConformer via sherpa-onnx)</li><li>Cloud only for hard sentences: cost per command falls</li><li>Consent management and data residency (DPDP)</li><li>Load tests and an on-call rota</li></ul></div>
+</div>
+<p class="mute" style="font-size:14px">Cost figures from the team's jury notes: up to ~₹70 per rider per month at today's list prices vs. a ₹49 pilot price; target ₹10 to ₹15 by moving common turns onto the phone. Treat these as targets, not results.</p>
+</div>
+</section>
+
+<section class="band" id="jury" style="background:var(--panel)">
+<div class="wrap">
+<h2>The jury: what to show each person</h2>
+<p>Full answers are in <code>docs/JURY_AND_EVENT.md</code>. Here: the one thing from this page each juror will value, and the trap to avoid.</p>
+<div class="grid2">
+<div class="juror"><h3>Pratik Poddar · Nexus</h3><p><b>Show:</b> riders free, the fleet pays; works on cheap phones. <b>Avoid:</b> implying a Rapido deal (it only opens the Rapido app).</p></div>
+<div class="juror"><h3>Chandra · Moneycontrol</h3><p><b>Show:</b> the "never stored" column and "never dials 112 itself". <b>Avoid:</b> any number you can't source; check the name on LinkedIn.</p></div>
+<div class="juror"><h3>Dhruv Jain · Peak XV</h3><p><b>Show:</b> the fallback line, which answers "wrapper?": the demo runs with every AI switched off. <b>Avoid:</b> claiming accuracy without an eval.</p></div>
+<div class="juror"><h3>Gajendra Jangid · Cars24</h3><p><b>Show:</b> the crash rule (hit, then still) and the countdown. <b>Avoid:</b> "reduces accidents"; say what the pilot measures.</p></div>
+<div class="juror"><h3>Kaushik Srinivasan · Together Fund</h3><p><b>Show:</b> 37 MB app, nothing uploaded on silence, fleet as the buyer. <b>Avoid:</b> showing the delivery screen as real (it's a mock).</p></div>
+<div class="juror"><h3>Suhas Motwani · The Product Folks</h3><p><b>Show:</b> what we chose not to build; confirm-before-act. <b>Avoid:</b> "riding mode" (it doesn't exist).</p></div>
+<div class="juror"><h3>Kiran Bangalore · Microsoft</h3><p><b>Show:</b> the line map, the 266 MB measurement, the tokenizer fix (250 → 40 MB). <b>Avoid:</b> scale claims; say "not load-tested".</p></div>
+<div class="juror"><h3>Amar Srivastava · Scaler</h3><p><b>Show:</b> the phrase table and Devanagari-English; voice setup. <b>Avoid:</b> Kannada claims before a native review.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="people">
+<div class="wrap cols">
+<div>
+<h2>Meeting people: stories, questions, manners</h2>
+<h3>Five build stories to tell (problem, what we did, result)</h3>
+<ol>
+<li><b>"Help me find a petrol pump" started SOS.</b> We split SOS words into explicit distress and short sentences; a request word turns it back into a request. Tested both ways.</li>
+<li><b>Calls failed with Maps open.</b> Android blocks a background app from opening screens; we switched to the Telecom call API, which isn't a screen.</li>
+<li><b>Half our AI calls got "429".</b> One free model allows ~8k tokens a minute; we added two backup models that rest when busy, a cache, and rules underneath.</li>
+<li><b>The model wouldn't fit the server.</b> Its tokenizer alone used 250 MB of a 512 MB box; the same vocabulary as a SentencePiece file used 40 MB, with identical tokens. Whole server: 266 MB.</li>
+<li><b>Riders say English in Hindi letters.</b> "शो मी रूट टू" reached us in Devanagari; one phrase table fixed it in all four languages.</li>
+</ol>
+<h3>Questions worth asking</h3>
+<ul>
+<li>Investors: "What would you need to see from a 50-rider pilot to take a second meeting?"</li>
+<li>Fleet and mobility people: "Who owns rider safety in your company, and what do they measure?"</li>
+<li>Engineers: "How do you evaluate voice systems on real, noisy Indian audio?"</li>
+<li>Product people: "How would you measure distraction for someone on a bike?"</li>
+<li>Recruiters and leads: "What does your team build next year, and where would someone who built this fit?"</li>
+</ul>
+</div>
+<div class="panel">
+<h3 style="margin-top:0">How to speak</h3>
+<ul>
+<li>Lead with the rider, not the tech: "Hands on the handlebar, phone in the mount."</li>
+<li>Two or three sentences, then stop and let them ask.</li>
+<li>Show before you claim: "Orion" → card → "Orion हाँ".</li>
+<li>Say "we haven't measured that yet; the pilot will" instead of guessing.</li>
+<li>One speaker per topic: product, AI, business, safety.</li>
+<li>Use their words back: if they say "unit economics", answer in rupees per rider.</li>
+</ul>
+<h3>30-second intro</h3>
+<p>"We built DriveSafe: a voice assistant for people who earn on two wheelers. Say 'Orion', ask in Hindi, Marathi, Kannada or English, and it routes, calls or messages after a spoken हाँ, checks on you after a fall, and sends an SOS. It keeps working when an AI service is down, because every step has a fallback."</p>
+<h3>After a good conversation</h3>
+<ul>
+<li>Ask: "May I send you the demo video and this page?"</li>
+<li>Same day, one-line LinkedIn note: where you met, the one thing they said, one link.</li>
+<li>Write down their question; it is your next feature or your next answer.</li>
+</ul>
+</div>
+</div>
+</section>
+
+<footer class="band">
+<div class="wrap">
+<p class="mute" style="font-size:14px">Facts checked against the DriveSafe code on 8 Dec 2026 (branch <code>feature/accuracy-marathi-bluetooth</code>): models, budgets and sizes from the config, Dockerfile and measurements in this session. API keys are named, never shown. Tags: <span class="tag t-built">Built</span> in the code · <span class="tag t-check">Check on phone</span> before saying it · <span class="tag t-not">Not built</span> say so honestly.</p>
+</div>
+</footer>
+
+</body>
+</html>

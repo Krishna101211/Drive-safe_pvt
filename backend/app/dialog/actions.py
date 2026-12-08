@@ -90,9 +90,9 @@ def open_maps() -> Action:
     return Action(type="open_maps", label="Google Maps", web_url=MAPS_HOME, android_uri=MAPS_HOME)
 
 
-def search_nearby(query: str) -> Action:
-    """Maps search around the rider's current location."""
-    return Action(type="search", label=query,
+def search_nearby(query: str, label: str | None = None) -> Action:
+    """Maps search around the rider's current location (query in English for Maps, label as the rider said it)."""
+    return Action(type="search", label=label or query,
                   web_url=f"https://www.google.com/maps/search/?api=1&query={_q(query + ' near me')}",
                   android_uri=f"geo:0,0?q={_q(query)}")
 

@@ -247,6 +247,13 @@ public class IslandService extends Service implements SensorEventListener {
         return START_NOT_STICKY;
     }
 
+    /** Swiped away from recent apps: the screen (and its listening loop) is gone, so the floating Orion goes too. */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        requestStop();
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override
     public void onDestroy() {
         main.removeCallbacks(collapse);

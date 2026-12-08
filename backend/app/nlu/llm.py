@@ -76,6 +76,33 @@ class LlmNlu:
                         latency_ms=int((time.perf_counter() - t0) * 1000))
         return result
 
+    async def selftest(self) -> dict[str, dict]:
+        """One sentence through EACH model (main + backups), not stopping at the first: proves every model answers."""
+        out: dict[str, dict] = {}
+        if self.groq is not None:
+            try:
+                live = await self.groq.models()
+                out["groq_models_available"] = {"ok": True, "detail": ", ".join(m for m in live if "whisper" not in m)}
+            except ProviderError as e:
+                out["groq_models_available"] = {"ok": False, "detail": f"{e.reason} {e.message}".strip()}
+        for model in self.models:
+            main = self.groq.llm_model if self.groq else "main"
+            name = f"groq_ai:{model or main}"
+            if not self.enabled:
+                out[name] = {"ok": False, "detail": "key not set"}
+                continue
+            if not self.usage.try_consume("groq_llm_calls"):
+                out[name] = {"ok": False, "detail": "daily budget used"}
+                continue
+            t0 = time.perf_counter()
+            try:
+                data = await self.groq.chat_json(SYSTEM, f"{ASKED['request']}\nSentence: Koramangala chalo", model)  # type: ignore[union-attr]
+                out[name] = {"ok": True, "detail": validate(data)["intent"], "ms": int((time.perf_counter() - t0) * 1000)}
+            except ProviderError as e:
+                out[name] = {"ok": False, "detail": f"{e.reason} {e.status or ''} {e.message}".strip(),
+                             "ms": int((time.perf_counter() - t0) * 1000)}
+        return out
+
     async def _ask(self, user: str) -> dict | None:
         """The first model that answers; a rate-limited model is skipped until its wait is over."""
         now = time.monotonic()
@@ -88,7 +115,7 @@ class LlmNlu:
                 self.busy_until[model] = now + min(60.0, e.retry_after or 10.0)
                 log.warning("understanding model %s busy for %.0f s", model or "main", self.busy_until[model] - now)
             except ProviderError as e:
-                log.warning("understanding model %s failed: %s", model or "main", e.reason)
+                log.warning("understanding model %s failed: %s %s %s", model or "main", e.reason, e.status, e.message)
                 if e.status in (400, 404):  # model retired / not on this account: stop trying it for a while
                     self.busy_until[model] = now + 600
         return None

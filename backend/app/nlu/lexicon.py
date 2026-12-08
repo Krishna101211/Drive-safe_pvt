@@ -28,7 +28,7 @@ CALL = ["call", "phone", "dial", "ring", "कॉल", "काल", "फोन", 
         "बात करा", "बात कर"]
 
 OPEN = ["open", "launch", "start", "kholo", "khol", "khol do", "chalu", "chalu karo", "shuru karo",
-        "खोलो", "खोलिए", "खोल", "ओपन", "चालू", "शुरू करो"]
+        "खोलो", "खोलिए", "खोल", "ओपन", "चालू", "शुरू करो", "उघड", "उघडा", "चालू कर", "ತೆರೆ", "ತೆಗೆ", "ಓಪನ್", "ಓಪನ್ ಮಾಡು"]
 
 CUSTOMER = ["customer", "client", "grahak", "custmer", "costumer", "customer ke", "कस्टमर", "ग्राहक",
             "क्लाइंट", "drop", "drop location", "drop point", "delivery location", "delivery address", "ड्रॉप",
@@ -37,13 +37,29 @@ CUSTOMER = ["customer", "client", "grahak", "custmer", "costumer", "customer ke"
 WORK_APP = ["delivery app", "work app", "my app", "delivery wala app", "kaam wala app", "डिलीवरी ऐप",
             "डिलीवरी एप", "मेरा ऐप", "मेरा एप", "काम वाला ऐप"]
 
-APP_NAMES: dict[str, list[str]] = {
-    "swiggy": ["swiggy", "स्विगी"],
-    "zomato": ["zomato", "ज़ोमैटो", "जोमैटो"],
-    "uber": ["uber", "उबर"],
-    "ola": ["ola", "ओला"],
-    "rapido": ["rapido", "रैपिडो", "रेपिडो"],
+# Apps DriveSafe opens by voice ("Orion, WhatsApp kholo"): Android package (opened by the phone; Play Store if missing),
+# the name DriveSafe says, and how riders say it in hi / en / mr / kn. Same idea as the first app's APPS list.
+APPS: dict[str, dict] = {
+    "whatsapp": {"pkg": "com.whatsapp", "label": "WhatsApp",
+                 "names": ["whatsapp", "whats app", "watsapp", "व्हाट्सएप", "व्हाट्सऐप", "वॉट्सऐप", "व्हॉट्सॲप", "ವಾಟ್ಸಾಪ್"]},
+    "youtube": {"pkg": "com.google.android.youtube", "label": "YouTube",
+                "names": ["youtube", "you tube", "यूट्यूब", "युट्यूब", "ಯೂಟ್ಯೂಬ್"]},
+    "telegram": {"pkg": "org.telegram.messenger", "label": "Telegram", "names": ["telegram", "टेलीग्राम", "ಟೆಲಿಗ್ರಾಮ್"]},
+    "swiggy": {"pkg": "in.swiggy.android", "label": "Swiggy", "names": ["swiggy", "स्विगी", "ಸ್ವಿಗ್ಗಿ"]},
+    "zomato": {"pkg": "com.application.zomato", "label": "Zomato", "names": ["zomato", "ज़ोमैटो", "जोमैटो", "ಜೊಮ್ಯಾಟೊ"]},
+    "uber": {"pkg": "com.ubercab", "label": "Uber", "names": ["uber", "उबर", "ಉಬರ್"]},
+    "ola": {"pkg": "com.olacabs.customer", "label": "Ola", "names": ["ola", "ओला", "ಓಲಾ"]},
+    "rapido": {"pkg": "com.rapido.passenger", "label": "Rapido", "names": ["rapido", "रैपिडो", "रेपिडो", "ರ್ಯಾಪಿಡೋ"]},
+    "phonepe": {"pkg": "com.phonepe.app", "label": "PhonePe", "names": ["phonepe", "phone pe", "फोनपे", "फ़ोनपे", "फोन पे", "ಫೋನ್‌ಪೇ"]},
+    "gpay": {"pkg": "com.google.android.apps.nbu.paisa.user", "label": "Google Pay",
+             "names": ["google pay", "gpay", "g pay", "गूगल पे", "जीपे", "ಗೂಗಲ್ ಪೇ"]},
+    "paytm": {"pkg": "net.one97.paytm", "label": "Paytm", "names": ["paytm", "पेटीएम", "ಪೇಟಿಎಂ"]},
+    "spotify": {"pkg": "com.spotify.music", "label": "Spotify", "names": ["spotify", "स्पॉटिफाई", "ಸ್ಪಾಟಿಫೈ"]},
+    "zepto": {"pkg": "com.zeptoconsumerapp", "label": "Zepto", "names": ["zepto", "ज़ेप्टो", "जेप्टो"]},
+    "blinkit": {"pkg": "com.grofers.customerapp", "label": "Blinkit", "names": ["blinkit", "ब्लिंकिट"]},
 }
+APP_NAMES: dict[str, list[str]] = {k: v["names"] for k, v in APPS.items()}
+MESSAGE_APPS = {"whatsapp", "telegram"}  # "WhatsApp pe message karo" is a message; only "WhatsApp kholo" opens it
 
 HOME = ["home", "ghar", "gharr", "apne ghar", "mere ghar", "घर", "अपने घर", "मेरे घर"]
 
@@ -184,9 +200,9 @@ RIDE_APPS = {"uber": ["uber", "उबर"], "ola": ["ola", "ओला"], "rapido
 # Said in a panic, so short and many spellings. "help"/"accident" alone are NOT here: "mujhe help chahiye" and
 # "aage accident hai kya" are ordinary sentences. A wrong match is still safe: the rider can say "ना" to stop it.
 SOS = ["emergency", "sos", "s o s", "bachao", "bachao mujhe", "mujhe bachao", "help me", "help karo", "madad",
-       "madad karo", "meri madad", "accident ho gaya", "accident hua", "mera accident", "gir gaya", "gir gayi",
+       "madad karo", "meri madad", "accident ho gaya", "accident hua", "mera accident", "main gir gaya", "main gir gayi", "mai gir gaya", "mai gir gayi", "hum gir gaye",
        "ambulance", "इमरजेंसी", "एमरजेंसी", "आपातकाल", "बचाओ", "मदद", "मदद करो", "हेल्प मी", "हेल्प करो",
-       "एक्सीडेंट हो गया", "एक्सीडेंट हुआ", "गिर गया", "गिर गई", "एम्बुलेंस", "एंबुलेंस",
+       "एक्सीडेंट हो गया", "एक्सीडेंट हुआ", "मैं गिर गया", "मैं गिर गई", "हम गिर गए", "एम्बुलेंस", "एंबुलेंस",
        "i need help", "need help", "send help", "call for help", "get help"]
 # "Mummy ko emergency contact banao": names the people SOS calls. Checked BEFORE SOS (it contains "emergency").
 EMERGENCY_CONTACT = ["emergency contact", "emergency contacts", "emergency number", "emergency wala contact",
@@ -434,3 +450,92 @@ _ph("", "can you", "could you", "would you", "will you", "can you please", "coul
     "for me", "um", "umm", "uh", "hmm", "उम्म", "अम्म", "हम्म")
 _ph("at", "ॲट", "अॅट", "ऍट", "एट")
 _ph("show", "ತೋರಿಸು", "ತೋರಿಸಿ", "ತೋರ್ಸು", "ತೋರಿಸ್ಬಿಡು")
+
+# ---------------------------------------------------------------------------------------------------------------
+# SOS: explicit distress. These alone are enough, in any sentence. Other SOS words ("help", "madad", "emergency")
+# count only in a SHORT sentence ("help me!", "मदद करो"): "help me find a petrol pump" is a search, not an emergency.
+SOS_STRONG = ["bachao", "bachao mujhe", "mujhe bachao", "बचाओ", "मुझे बचाओ", "sos", "s o s", "accident ho gaya",
+              "mera accident", "accident hua", "एक्सीडेंट हो गया", "मेरा एक्सीडेंट", "एक्सीडेंट हुआ", "ambulance bulao",
+              "एम्बुलेंस बुलाओ", "main gir gaya", "main gir gayi", "मैं गिर गया", "मैं गिर गई", "i need help", "send help",
+              "i had an accident", "emergency hai", "इमरजेंसी है", "वाचवा", "मला वाचवा", "अपघात झाला", "माझा अपघात झाला",
+              "ಕಾಪಾಡಿ", "ಕಾಪಾಡು", "ಆಕ್ಸಿಡೆಂಟ್ ಆಯ್ತು", "ಅಪಘಾತ ಆಯ್ತು", "ಸಹಾಯ ಮಾಡಿ"]
+SOS_SHORT_WORDS = 3  # besides the SOS words and fillers, at most this many other words ("mujhe jaldi madad chahiye")
+
+# ---------------------------------------------------------------------------------------------------------------
+# Close / exit a feature: "maps band karo", "exit navigation", "मैप बंद करो", "नकाशा बंद कर", "ಮ್ಯಾಪ್ ಬಂದ್ ಮಾಡು".
+# While Maps is guiding, "Orion, band karo" alone also closes it. Questions ("road band hai kya") never do.
+CLOSE = ["band karo", "band kar do", "band kardo", "band kar", "band", "bandh karo", "exit", "exit karo", "exit kar do",
+         "close", "close karo", "close kar do", "stop", "stop karo", "stop kar do", "end", "khatam karo", "hatao",
+         "बंद करो", "बंद कर दो", "बंद कर", "बंद", "बंद करा", "एग्जिट", "एक्जिट", "एक्ज़िट", "क्लोज", "क्लोज करो", "स्टॉप",
+         "स्टॉप करो", "हटाओ", "ಬಂದ್", "ಬಂದ್ ಮಾಡು", "ಬಂದ್ ಮಾಡಿ", "ಕ್ಲೋಸ್", "ಕ್ಲೋಸ್ ಮಾಡು", "ನಿಲ್ಲಿಸು", "ನಿಲ್ಲಿಸಿ", "ಮುಚ್ಚು",
+         "ಎಕ್ಸಿಟ್"]
+CLOSE_MAPS_OBJ = ["maps", "map", "google maps", "google map", "navigation", "navigate", "route", "naksha", "gps",
+                  "मैप", "मैप्स", "नक्शा", "नेविगेशन", "रूट", "नकाशा", "नेव्हिगेशन", "ಮ್ಯಾಪ್", "ಮ್ಯಾಪ್ಸ್", "ನಕ್ಷೆ",
+                  "ನ್ಯಾವಿಗೇಶನ್", "ರೂಟ್"]
+CLOSE_APP_OBJ = ["app", "ऐप", "ॲप", "ಆ್ಯಪ್", "ಆಪ್", "whatsapp", "telegram", "uber", "ola", "rapido", "swiggy", "zomato",
+                 "व्हाट्सएप", "टेलीग्राम", "उबर", "ओला", "रैपिडो"]
+CLOSE_QUESTION = ["kya", "hai kya", "क्या", "है क्या", "आहे का", "का", "ಇದೆಯಾ", "ಆ", "?", "kab", "kyun", "कब", "क्यों"]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Negation: "मम्मी को कॉल मत करना", "कोरमंगला मत जाना", "don't call mummy", "आईला फोन करू नको", "ಕಾಲ್ ಮಾಡಬೇಡ".
+# A request that ends in one of these (after verb endings) or starts with "don't" is cancelled, never carried out.
+NEGATION = ["mat", "मत", "nahi", "nahin", "नहीं", "नही", "नको", "नका", "ಬೇಡ", "ಬೇಡಾ", "never"]
+NEGATION_START = ["don't", "dont", "do not", "never", "mat", "मत"]
+NEG_TAIL = ["karna", "करना", "karo", "करो", "kar", "कर", "jana", "jaana", "जाना", "ja", "जा", "lagana", "लगाना",
+            "bhejna", "भेजना", "bolna", "बोलना", "hai", "है", "please", "yaar", "यार", "bhai", "भाई", "abhi", "अभी",
+            "करू", "जाऊ", "लावू", "पाठवू", "आहे", "do", "दो", "dena", "देना"]
+
+# Someone ELSE's accident ("किसी का एक्सीडेंट हुआ है सामने", "there is an accident ahead"): not the rider's own SOS.
+OTHER_PERSON = ["kisi ka", "kisi ki", "kisi ke", "किसी का", "किसी की", "किसी के", "uska", "uski", "उसका", "उसकी", "उनका",
+                "saamne", "सामने", "aage", "आगे", "wahan", "वहाँ", "वहां", "someone", "somebody", "there is", "there's",
+                "ahead", "कोणाचा", "कोणाची", "समोर", "पुढे", "ಯಾರೋ", "ಯಾರದೋ", "ಮುಂದೆ", "ಅಲ್ಲಿ"]
+FIRST_PERSON = ["mera", "meri", "mere", "main", "mai", "mujhe", "मेरा", "मेरी", "मेरे", "मैं", "मुझे", "i", "me", "my",
+                "maza", "mazi", "माझा", "माझी", "मी", "मला", "ನನ್ನ", "ನಾನು", "ನನಗೆ", "hum", "हम", "hamara", "हमारा"]
+
+# The bike broke down: offer the nearest help instead of "समझ नहीं आया" (and never read "हो" here as a Marathi yes).
+BREAKDOWN_PUNCTURE = ["puncture", "puncher", "panchar", "पंक्चर", "पंचर", "tyre burst", "tyre phat", "टायर फट", "ಪಂಕ್ಚರ್",
+                      "ಪಂಚರ್", "ಟೈರ್ ಒಡೆದಿದೆ"]
+BREAKDOWN_MECHANIC = ["kharab ho gayi", "kharab ho gaya", "kharab ho gai", "खराब हो गई", "खराब हो गया", "खराब हो गयी",
+                      "band pad gayi", "band pad gaya", "बंद पड़ गई", "बंद पड़ गया", "start nahi ho rahi",
+                      "स्टार्ट नहीं हो रही", "स्टार्ट नहीं हो रहा", "breakdown", "broke down", "broken down",
+                      "बंद पडली", "खराब झाली", "ಕೆಟ್ಟು ಹೋಯ್ತು", "ಹಾಳಾಯ್ತು", "ಸ್ಟಾರ್ಟ್ ಆಗ್ತಿಲ್ಲ"]
+BREAKDOWN_FUEL = ["petrol khatam", "पेट्रोल खत्म", "पेट्रोल ख़त्म", "petrol khatm", "out of petrol", "out of fuel",
+                  "पेट्रोल संपलं", "ಪೆಟ್ರೋಲ್ ಖಾಲಿ"]
+
+# B4 / B5: spoken fillers and "back" words are never part of a place ("अरे यार वो जो है ना कोरमंगला", "वापस चलो")
+FILLERS += ["jo", "vo", "wo", "जो", "वो", "वह", "wahan", "vahan", "वहाँ", "वहां", "है ना", "hai na", "वापस", "wapas", "vapas",
+            "वहीं", "वहीँ", "wahin", "जहाँ", "जहां", "jahan", "आया", "aaya", "था", "tha", "थी", "thi"]  # never "आई" (= mother)
+# B6: question forms of "go" ("कोरमंगला जाऊँ क्या?")
+NAV += ["जाऊँ", "जाऊं", "जाऊ", "jaun", "jau", "jaau"]
+
+# B7: requests DriveSafe does not do (yet): say so, instead of "समझ नहीं आया"
+OUT_OF_SCOPE = ["gaana", "gana", "गाना", "गाने", "song", "songs", "music", "म्यूज़िक", "म्यूजिक", "ಹಾಡು", "गाणं",
+                "mausam", "मौसम", "weather", "हवामान", "ಹವಾಮಾನ", "baarish hogi", "बारिश होगी",
+                "yaad dilana", "yaad dila", "याद दिलाना", "याद दिला", "remind", "reminder", "alarm", "अलार्म", "ಅಲಾರಂ",
+                "news", "न्यूज़", "समाचार", "बातम्या", "ಸುದ್ದಿ", "kitne ka hai", "कितने का है", "दाम क्या", "price of",
+                "joke", "चुटकुला", "ಜೋಕ್"]
+# B8: the rider feels unwell
+UNWELL = ["chakkar", "चक्कर", "ghabrahat", "घबराहट", "dizzy", "feeling sick", "not feeling well", "tabiyat kharab",
+          "तबीयत खराब", "तबियत ख़राब", "सांस नहीं", "saans nahi", "neend aa rahi", "नींद आ रही", "sleepy", "थकान",
+          "chakkar yeta", "चक्कर येतंय", "बरं वाटत नाही", "ತಲೆ ಸುತ್ತುತ್ತಿದೆ", "ಹುಷಾರಿಲ್ಲ", "ನಿದ್ದೆ ಬರ್ತಿದೆ"]
+# tired, in both the masculine and the feminine form (DriveSafe never treats them differently)
+UNWELL += ["thak gaya", "thak gayi", "thak gai", "थक गया", "थक गई", "थक गयी", "थकलो", "थकले", "tired", "very tired",
+           "ಸುಸ್ತಾಗಿದೆ", "ಸುಸ್ತು"]
+
+# 9 Dec: words found missing by the accuracy set (docs/FIX_PLAN.md)
+YES += ["हान", "हाँन", "han ji", "हान जी"]                       # how Sarvam writes a quick "haan"
+NO_STRONG += ["not now", "no thanks", "no thank you"]
+CALL += ["baat karwao", "baat karwa do", "baat kara do", "बात करवाओ", "बात करवा दो", "बात कराओ", "बात करा दो",
+         "बोलणं करून दे", "बोलणं करून द्या", "ಮಾತಾಡಿಸು", "ಮಾತನಾಡಿಸು", "connect me to", "put me through to"]
+NAV += ["घेऊन चल", "घेऊन जा", "नेऊन सोड", "ghevun chal"]       # Marathi "take me"
+
+# Bring DriveSafe back to the front from any app ("Orion, wapas aao", "DriveSafe kholo")
+COME_BACK = ["drivesafe kholo", "drive safe kholo", "open drivesafe", "open drive safe", "drivesafe open karo",
+             "wapas aao", "vapas aao", "वापस आओ", "वापस आ जाओ", "idhar aao", "इधर आओ", "yahan aao", "यहाँ आओ",
+             "ड्राइवसेफ खोलो", "ड्राइव सेफ खोलो", "ड्राइवसेफ पर आओ", "परत ये", "इकडे ये", "ड्राइव्हसेफ उघड",
+             "ಡ್ರೈವ್‌ಸೇಫ್ ತೆರೆ", "ವಾಪಸ್ ಬಾ", "ಇಲ್ಲಿ ಬಾ", "come back", "back to drivesafe"]
+# Switch DriveSafe OFF by voice ("Orion, band ho jao"); "drive mode band karo" was already understood
+POWER_OFF = ["band ho jao", "bandh ho jao", "so jao", "बंद हो जाओ", "सो जाओ", "drivesafe band karo", "drive safe band karo",
+             "drivesafe off", "ड्राइवसेफ बंद करो", "ड्राइव सेफ बंद करो", "turn off drivesafe", "switch off drivesafe",
+             "बंद हो जा", "झोप", "झोप आता", "ಬಂದ್ ಆಗು", "ಮಲಗು", "ಡ್ರೈವ್‌ಸೇಫ್ ಬಂದ್ ಮಾಡು"]

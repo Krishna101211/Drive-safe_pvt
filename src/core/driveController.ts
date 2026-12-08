@@ -360,7 +360,9 @@ export class DriveController {
       const asking = !!pending && pending.ask !== 'request';
       // Every command and every answer starts with "Orion" ("Orion हाँ", "Orion ना"). Only safety needs no name:
       // SOS words, and the answers to the SOS / crash countdowns (a rider in trouble must not have to remember it).
-      const safety = !!pending && (pending.intent === 'sos' || pending.intent === 'crash_check');
+      // The phone ringing is time-critical too: "उठाओ" / "काटो" answer "Rahul का कॉल है, उठाऊँ?" without the name
+      // (only while it rings: the question is forgotten as soon as the call is answered, missed or ended).
+      const safety = !!pending && (pending.intent === 'sos' || pending.intent === 'crash_check' || pending.intent === 'incoming_call');
       // background chatter, laughter, the radio: ignored on the device, never sent anywhere
       if (!w.woke && !awake && !safety && !isSosWords(raw)) return;
       // the rest of a sentence a pause cut in two: "Orion, show me route to" ... "Pune station"
@@ -442,6 +444,8 @@ export class DriveController {
     }
     // the reply comes in the language the rider spoke (English question -> English answer and English voice)
     await this.say(id, res.reply, voiceLang(res.reply_lang, cfg.lang));
+    // "Orion, band ho jao" / "drive mode band karo": say goodbye, then really switch OFF (like the switch)
+    if (res.intent?.intent === 'end' && this.alive(id)) this.stop();
   }
 
   /* ---------- speaking ---------- */

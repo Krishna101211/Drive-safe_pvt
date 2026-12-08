@@ -161,6 +161,10 @@ public class DriveSafeNativePlugin extends Plugin {
 
     @Override
     protected void handleOnDestroy() {
+        // the screen is gone (swiped away from recent apps, or closed by Android): the listening loop lived in it, so
+        // free the mic and remove the floating Orion too, instead of a bubble that looks like it listens
+        stopRecorder();
+        IslandService.requestStop();
         main.post(() -> {
             if (recognizer != null) { recognizer.destroy(); recognizer = null; }
         });
@@ -622,6 +626,10 @@ public class DriveSafeNativePlugin extends Plugin {
                 lastAutoAt = now;
             }
         }
+        // a permission prompt cannot appear while another app (Maps) is in front: then act at once with what is allowed
+        // (no permission -> the dial screen / composer), instead of waiting for a prompt nobody will see
+        boolean inFront = getActivity() != null && getActivity().hasWindowFocus();
+        if (!inFront) { doAct(call); return; }
         if (("answer_call".equals(type) || "reject_call".equals(type)) && Build.VERSION.SDK_INT >= 26
                 && getPermissionState("answercalls") != PermissionState.GRANTED) {
             requestPermissionForAlias("answercalls", call, "actAfterPermission");
@@ -654,9 +662,21 @@ public class DriveSafeNativePlugin extends Plugin {
         try {
             if ("call".equals(type)) {
                 boolean canCall = auto && getPermissionState("phone") == PermissionState.GRANTED;
-                Intent i = new Intent(canCall ? Intent.ACTION_CALL : Intent.ACTION_DIAL, Uri.parse(uri));
-                ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                result = canCall ? "called" : "dialer";
+                if (canCall && placeCall(Uri.parse(uri))) {
+                    result = "called";
+                } else {
+                    Intent i = new Intent(canCall ? Intent.ACTION_CALL : Intent.ACTION_DIAL, Uri.parse(uri));
+                    ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    result = canCall ? "called" : "dialer";
+                }
+            } else if ("close_maps".equals(type)) {
+                // "Orion, maps band karo": press Maps' own exit (needs the Maps helper switched on), then come back
+                boolean stopped = MapsRouteHelper.exitNavigation();
+                IslandService.openApp(ctx);
+                result = stopped ? "closed" : "front";
+            } else if ("close_app".equals(type)) {
+                IslandService.openApp(ctx); // the app DriveSafe opened goes behind; DriveSafe is in front again
+                result = "front";
             } else if ("message".equals(type)) {
                 String phone = call.getString("phone", "");
                 String message = call.getString("message", "");
@@ -675,6 +695,15 @@ public class DriveSafeNativePlugin extends Plugin {
                 result = answerRinging() ? "answered" : "failed";
             } else if ("reject_call".equals(type)) {
                 result = declineRinging(call.getString("phone", ""), call.getString("message", "")) ? "declined" : "failed";
+            } else if ("open_app".equals(type)) {
+                // "Orion, WhatsApp kholo": that app by its package; not installed -> its Play Store page
+                Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(call.getString("app_package", ""));
+                if (launch != null) {
+                    ctx.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    result = "opened";
+                } else {
+                    result = openView(call.getString("fallback_url", "")) ? "store" : "failed";
+                }
             } else if ("ride".equals(type)) {
                 result = openRide(uri, call.getString("app_package", ""), call.getString("fallback_url", "")) ? "opened" : "failed";
             } else {
@@ -1201,6 +1230,42 @@ public class DriveSafeNativePlugin extends Plugin {
             }
         } catch (Exception ignored) {}
         return "";
+    }
+
+    /**
+     * The rider's call after "हाँ". TelecomManager.placeCall is not an activity start, so it works while Maps is in front
+     * (Android blocks a background app from opening the call screen). On speaker unless a headset is connected.
+     */
+    @android.annotation.SuppressLint("MissingPermission") // checked by the caller
+    private boolean placeCall(Uri uri) {
+        try {
+            android.telecom.TelecomManager tm = (android.telecom.TelecomManager) getContext().getSystemService(Context.TELECOM_SERVICE);
+            Bundle extras = new Bundle();
+            extras.putBoolean(android.telecom.TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, headset == null || !headset.connected());
+            android.telecom.PhoneAccountHandle sim = callingSim(tm);
+            if (sim != null) extras.putParcelable(android.telecom.TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, sim);
+            tm.placeCall(uri, extras);
+            return true;
+        } catch (Exception e) {
+            android.util.Log.w("DriveSafe", "placeCall failed, trying the call screen", e);
+            return false;
+        }
+    }
+
+    /**
+     * Dual-SIM phones set to "ask every time" show a SIM chooser before the call; behind Maps nobody sees it and the
+     * call never starts. Use the default SIM, else the first SIM that can call. null = let Android decide (one SIM).
+     */
+    @android.annotation.SuppressLint("MissingPermission") // READ_PHONE_STATE is asked at setup; refused -> null
+    private android.telecom.PhoneAccountHandle callingSim(android.telecom.TelecomManager tm) {
+        try {
+            android.telecom.PhoneAccountHandle d = tm.getDefaultOutgoingPhoneAccount("tel");
+            if (d != null) return d;
+            java.util.List<android.telecom.PhoneAccountHandle> all = tm.getCallCapablePhoneAccounts();
+            return all.size() > 1 ? all.get(0) : null;
+        } catch (SecurityException e) {
+            return null;
+        }
     }
 
     /** After हाँ: stop listening, give the headset to the call, answer. */

@@ -26,9 +26,9 @@ WISPR = "https://platform-api.wisprflow.ai/api/v1/dash"
 
 
 class ProviderError(Exception):
-    def __init__(self, provider: str, reason: str, status: int | None = None):
+    def __init__(self, provider: str, reason: str, status: int | None = None, message: str = ""):
         super().__init__(f"{provider}: {reason} ({status})")
-        self.provider, self.reason, self.status = provider, reason, status
+        self.provider, self.reason, self.status, self.message = provider, reason, status, message
 
 
 @dataclass
@@ -58,7 +58,12 @@ class RateLimited(ProviderError):
 def _raise_for(provider: str, r: httpx.Response) -> None:
     if r.status_code >= 400:
         reason = {401: "bad_key", 403: "bad_key", 402: "no_credits", 429: "rate_limited"}.get(r.status_code, "error")
-        raise ProviderError(provider, reason, r.status_code)
+        try:  # the provider's own error text (never contains our key): shown by the self-test and logged
+            err = r.json().get("error")
+            message = str(err.get("message") if isinstance(err, dict) else err or "")[:160]
+        except Exception:  # noqa: BLE001
+            message = ""
+        raise ProviderError(provider, reason, r.status_code, message)
 
 
 class SarvamClient:
@@ -128,6 +133,15 @@ class GroqClient:
         if is_hallucination(text):
             text = ""
         return SttResult(text=text, provider=self.name, confidence=round(min(1.0, conf), 3), language=body.get("language"))
+
+    async def models(self) -> list[str]:
+        """The chat models this key can use right now (Groq retires models; the self-test shows what is live)."""
+        try:
+            r = await self.http.get(f"{GROQ}/models", headers=self._auth, timeout=10)
+        except httpx.HTTPError as e:
+            raise ProviderError(self.name, "network") from e
+        _raise_for(self.name, r)
+        return sorted(m.get("id", "") for m in r.json().get("data", []) if m.get("active", True))
 
     async def chat_json(self, system: str, user: str, model: str | None = None) -> dict:
         """One JSON answer from a Groq chat model (the main model, or a backup one when it is rate-limited)."""

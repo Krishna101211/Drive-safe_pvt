@@ -436,3 +436,21 @@ describe('incoming calls: review fixes', () => {
     c.stop();
   });
 });
+
+describe('switching OFF by voice', () => {
+  it('"Orion, band ho jao": DriveSafe says goodbye and really switches OFF', async () => {
+    let clock = 0;
+    const calls: TurnRequest[] = [];
+    const inner = fakeBrain(calls);
+    const brain: Deps['brain'] = async (req) => {
+      const r = await inner(req);
+      return req.text === 'band ho jao' ? { ...r, intent: { intent: 'end' }, reply: 'ड्राइव मोड बंद कर रहा हूँ।', session: 'end' } : r;
+    };
+    const { ctrl, spoken } = setup(['Orion, band ho jao', 'Orion, shivajinagar chalo'], { wakeRequired: true },
+      { brain, now: () => (clock += 1000) });
+    await ctrl.start();
+    expect(spoken).toContain('ड्राइव मोड बंद कर रहा हूँ।');
+    expect(ctrl.getSnapshot().active).toBe(false);
+    expect(calls.map((c) => c.event ?? c.text)).toEqual(['start', 'band ho jao']); // nothing heard after OFF
+  });
+});
