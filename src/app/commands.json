@@ -1,0 +1,67 @@
+{
+  "_note": "What a rider can say, per language: the help screen, the rotating home examples and the setup tips read this file, and backend/tests/test_commands_help.py runs every 'say' through the server and checks 'intent'. Change a phrase here and the test proves it still works. 'orion': false = said without the name (ringing call, SOS).",
+  "hi": {
+    "title": "बोलकर क्या-क्या",
+    "open": "बोलकर क्या-क्या कर सकते हैं",
+    "items": [
+      { "what": "रास्ता", "say": "Orion, इंदिरानगर चलो", "then": "फिर “Orion हाँ”", "intent": "directions", "tip": true },
+      { "what": "आस-पास", "say": "Orion, पास में पेट्रोल पंप दिखाओ", "intent": "search_nearby" },
+      { "what": "कॉल", "say": "Orion, मम्मी को कॉल करो", "then": "फिर “Orion हाँ”", "intent": "call", "tip": true },
+      { "what": "मैसेज", "say": "Orion, राहुल को मैसेज करो कि मैं आ रहा हूँ", "then": "फिर “Orion हाँ”", "intent": "message" },
+      { "what": "ऐप खोलें", "say": "Orion, WhatsApp खोलो", "intent": "open_app" },
+      { "what": "वापस आएँ", "say": "Orion, वापस आओ", "intent": "come_back" },
+      { "what": "मैप बंद", "say": "Orion, मैप बंद करो", "intent": "close_maps", "tip": true },
+      { "what": "कॉल आए", "say": "उठाओ", "then": "या “काटो” · Orion नहीं चाहिए", "intent": "answer_call", "orion": false, "tip": true },
+      { "what": "मदद", "say": "बचाओ", "then": "रोकना: “ना” या “रुको” · Orion नहीं चाहिए", "intent": "sos", "orion": false, "tip": true },
+      { "what": "बंद करें", "say": "Orion, बंद हो जाओ", "intent": "end" }
+    ]
+  },
+  "mr": {
+    "title": "बोलून काय काय",
+    "open": "बोलून काय काय करता येतं",
+    "items": [
+      { "what": "रस्ता", "say": "Orion, मला इंदिरानगरला जायचं आहे", "then": "मग “Orion हो”", "intent": "directions", "tip": true },
+      { "what": "जवळ", "say": "Orion, जवळचा पेट्रोल पंप दाखव", "intent": "search_nearby" },
+      { "what": "कॉल", "say": "Orion, आईला फोन लाव", "then": "मग “Orion हो”", "intent": "call", "tip": true },
+      { "what": "मेसेज", "say": "Orion, राहुलला सांग मी येतोय", "then": "मग “Orion हो”", "intent": "message" },
+      { "what": "ॲप उघडा", "say": "Orion, WhatsApp उघड", "intent": "open_app" },
+      { "what": "परत या", "say": "Orion, परत ये", "intent": "come_back" },
+      { "what": "नकाशा बंद", "say": "Orion, नकाशा बंद कर", "intent": "close_maps", "tip": true },
+      { "what": "कॉल आला", "say": "उचला", "then": "किंवा “कट करा” · Orion नको", "intent": "answer_call", "orion": false, "tip": true },
+      { "what": "मदत", "say": "मला वाचवा", "then": "थांबवा: “नाही” किंवा “थांबा” · Orion नको", "intent": "sos", "orion": false, "tip": true },
+      { "what": "बंद करा", "say": "Orion, बंद हो जा", "intent": "end" }
+    ]
+  },
+  "kn": {
+    "title": "ಮಾತಾಡಿ ಏನೇನು",
+    "open": "ಮಾತಾಡಿ ಏನೇನು ಮಾಡಬಹುದು",
+    "items": [
+      { "what": "ದಾರಿ", "say": "Orion, ಇಂದಿರಾನಗರಕ್ಕೆ ಹೋಗಬೇಕು", "then": "ಆಮೇಲೆ “Orion ಹೌದು”", "intent": "directions", "tip": true },
+      { "what": "ಹತ್ತಿರ", "say": "Orion, ಹತ್ತಿರ ಪೆಟ್ರೋಲ್ ಬಂಕ್ ತೋರಿಸು", "intent": "search_nearby" },
+      { "what": "ಕಾಲ್", "say": "Orion, ಅಮ್ಮನಿಗೆ ಕಾಲ್ ಮಾಡು", "then": "ಆಮೇಲೆ “Orion ಹೌದು”", "intent": "call", "tip": true },
+      { "what": "ಮೆಸೇಜ್", "say": "Orion, ರಾಹುಲ್‌ಗೆ ಮೆಸೇಜ್ ಕಳಿಸು ಬರ್ತಿದ್ದೀನಿ", "then": "ಆಮೇಲೆ “Orion ಹೌದು”", "intent": "message" },
+      { "what": "ಆ್ಯಪ್ ತೆರೆ", "say": "Orion, WhatsApp ತೆರೆ", "intent": "open_app" },
+      { "what": "ವಾಪಸ್", "say": "Orion, ಇಲ್ಲಿ ಬಾ", "intent": "come_back" },
+      { "what": "ಮ್ಯಾಪ್ ಮುಚ್ಚಿ", "say": "Orion, ಮ್ಯಾಪ್ ಬಂದ್ ಮಾಡು", "intent": "close_maps", "tip": true },
+      { "what": "ಕಾಲ್ ಬಂದಾಗ", "say": "ಎತ್ತು", "then": "ಅಥವಾ “ಕಟ್ ಮಾಡು” · Orion ಬೇಕಿಲ್ಲ", "intent": "answer_call", "orion": false, "tip": true },
+      { "what": "ಸಹಾಯ", "say": "ಕಾಪಾಡಿ", "then": "ನಿಲ್ಲಿಸಲು: “ಬೇಡ” ಅಥವಾ “ನಿಲ್ಲಿಸು” · Orion ಬೇಕಿಲ್ಲ", "intent": "sos", "orion": false, "tip": true },
+      { "what": "ಬಂದ್ ಮಾಡಿ", "say": "Orion, ಮಲಗು", "intent": "end" }
+    ]
+  },
+  "en": {
+    "title": "What to say",
+    "open": "What you can say",
+    "items": [
+      { "what": "Route", "say": "Orion, take me to Indiranagar", "then": "then “Orion yes”", "intent": "directions", "tip": true },
+      { "what": "Nearby", "say": "Orion, find a petrol pump near me", "intent": "search_nearby" },
+      { "what": "Call", "say": "Orion, call Mom", "then": "then “Orion yes”", "intent": "call", "tip": true },
+      { "what": "Message", "say": "Orion, tell Rahul I am on the way", "then": "then “Orion yes”", "intent": "message" },
+      { "what": "Open an app", "say": "Orion, open WhatsApp", "intent": "open_app" },
+      { "what": "Come back", "say": "Orion, come back", "intent": "come_back" },
+      { "what": "Close Maps", "say": "Orion, close Maps", "intent": "close_maps", "tip": true },
+      { "what": "Incoming call", "say": "answer", "then": "or “decline” · no “Orion” needed", "intent": "answer_call", "orion": false, "tip": true },
+      { "what": "Help", "say": "help me", "then": "cancel: “no” or “stop” · no “Orion” needed", "intent": "sos", "orion": false, "tip": true },
+      { "what": "Switch off", "say": "Orion, turn off DriveSafe", "intent": "end" }
+    ]
+  }
+}

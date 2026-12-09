@@ -15,6 +15,7 @@ import { dialEmergency, EMERGENCY_NUMBERS, numberLabel } from './emergencyNumber
 import { Avatar, StepDots } from './glass';
 import { syncEmergencyContacts } from './safety';
 import { useBackButton } from './useBack';
+import { KeyPhrases } from './HelpScreen';
 import { createAppSpeaker } from './voice';
 
 type Props = { settings: Settings; onChange: (s: Settings) => void; onDone: () => void };
@@ -522,10 +523,34 @@ export default function AppSetup({ settings, onChange, onDone }: Props) {
           <span className="o-chip o-glass"><Glow tone="pink"><People size={18} /></Glow> SOS · {sos} {c.people}</span>
           {headset?.connected && <span className="o-chip o-glass"><Glow tone="indigo"><Headset size={18} /></Glow> {c.headset}</span>}
         </div>
+        {/* the three things riders asked how to do: close Maps, answer a call, call for help */}
+        <KeyPhrases lang={settings.lang} />
+        <MapsHelperButton lang={settings.lang} />
       </div>
       <footer className="scr-foot">
         <button type="button" className="o-btn o-btn-main" onClick={onDone}>{c.start}</button>
       </footer>
     </main>
   );
+}
+
+/** One tap to the Android setting that lets "Orion, मैप बंद करो" really stop Google's navigation (the Maps helper).
+ * Shows ✓ once it is on (checked again when the rider comes back from Settings). Android app only. */
+function MapsHelperButton({ lang }: { lang: UiLang }) {
+  const c = copy(lang);
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!isNative()) return;
+    const check = () => void DriveSafeNative.mapsHelperState().then((r) => setOn(r.enabled)).catch(() => setOn(null));
+    check();
+    document.addEventListener('visibilitychange', check);
+    return () => document.removeEventListener('visibilitychange', check);
+  }, []);
+  if (!isNative() || on === null) return null;
+  return on
+    ? <span className="o-chip o-glass"><Glow tone="green"><Check size={18} /></Glow> {c.mapsHelperOn}</span>
+    : <button type="button" className="o-btn o-glass" style={{ flex: 'none' }}
+        onClick={() => void DriveSafeNative.openMapsHelperSettings().catch(() => undefined)}>
+        <Glow tone="amber"><Pin size={20} /></Glow> {c.mapsHelperBtn}
+      </button>;
 }

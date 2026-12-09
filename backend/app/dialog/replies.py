@@ -43,9 +43,9 @@ REPLIES: dict[str, dict[str, str]] = {
                       "hinglish": "{place} का route खोल रहा हूँ। {avoid} avoid करने के लिए Maps में route options चुनिए।"},
     "routeFrom": {"hi": "{origin} से {place} का रास्ता दिखा रहा हूँ।", "en": "Showing the route from {origin} to {place}.",
                   "hinglish": "{origin} से {place} का route दिखा रहा हूँ।"},
-    "mapsOpened": {"hi": "गूगल मैप्स खोल दिया। कहीं जाना हो तो जगह बोलिए।",
-                   "en": "Google Maps is open. Say a place if you want to go somewhere.",
-                   "hinglish": "Google Maps खोल दिया। कहीं जाना हो तो जगह बोलिए।"},
+    "mapsOpened": {"hi": "गूगल मैप्स खोल दिया। जगह बोलिए; बंद करना हो तो ‘Orion, मैप बंद करो’।",
+                   "en": "Google Maps is open. Say a place, or ‘Orion, close Maps’ to close it.",
+                   "hinglish": "Google Maps खोल दिया। जगह बोलिए; बंद करना हो तो ‘Orion, maps band karo’।"},
     "searching": {"hi": "आस-पास {query} दिखा रहा हूँ।", "en": "Showing {query} near you.",
                   "hinglish": "आस-पास {query} दिखा रहा हूँ।"},
     "showPlace": {"hi": "{place} मैप पर दिखा रहा हूँ।", "en": "Showing {place} on the map.",
@@ -92,9 +92,9 @@ REPLIES: dict[str, dict[str, str]] = {
     "crashCheck": {"hi": "आप ठीक हैं? ठीक हैं तो हाँ बोलिए।", "en": "Are you okay? Say yes if you are fine.",
                    "hinglish": "आप ठीक हैं? ठीक हैं तो हाँ बोलिए।"},
     "crashOk": {"hi": "ठीक है। ध्यान से चलाइए।", "en": "Okay. Ride safe.", "hinglish": "ठीक है। ध्यान से चलाइए।"},
-    "sosArmed": {"hi": "{names} को मदद के लिए बुला रहा हूँ। रोकना हो तो ना बोलिए।",
-                 "en": "Calling {names} for help. Say no to stop.",
-                 "hinglish": "{names} को help के लिए बुला रहा हूँ। रोकना हो तो ना बोलिए।"},
+    "sosArmed": {"hi": "{names} को मदद के लिए बुला रहा हूँ। रोकना हो तो ‘ना’ या ‘रुको’ बोलिए।",
+                 "en": "Calling {names} for help. Say ‘no’ or ‘stop’ to cancel.",
+                 "hinglish": "{names} को help के लिए बुला रहा हूँ। रोकना हो तो ‘ना’ या ‘रुको’ बोलिए।"},
     "sosSent": {"hi": "मदद बुला ली है। {name} को कॉल लगा रहा हूँ और लोकेशन भेज दी है।",
                 "en": "Help is on the way. Calling {name} and your location has been sent.",
                 "hinglish": "मदद बुला ली है। {name} को call लगा रहा हूँ और location भेज दी है।"},
@@ -155,9 +155,12 @@ REPLIES: dict[str, dict[str, str]] = {
     "nothingToRepeat": {"hi": "दोहराने के लिए कुछ नहीं है।", "en": "There is nothing to repeat.",
                         "hinglish": "Repeat करने के लिए कुछ नहीं है।"},
     # ---- incoming call (Android): the phone rings, DriveSafe asks, हाँ answers, ना declines with an SMS ----
-    "incomingCall": {"hi": "{name} का कॉल है, उठाऊँ?", "en": "{name} is calling. Answer?", "hinglish": "{name} का call है, उठाऊँ?"},
-    "incomingUnknown": {"hi": "अनजान नंबर से कॉल है, उठाऊँ?", "en": "A call from an unknown number. Answer?",
-                        "hinglish": "Unknown number से call है, उठाऊँ?"},
+    "incomingCall": {"hi": "{name} का कॉल है। उठाना हो तो ‘उठाओ’, काटना हो तो ‘काटो’ बोलिए।",
+                     "en": "{name} is calling. Say ‘answer’ or ‘decline’.",
+                     "hinglish": "{name} का call है। उठाना हो तो ‘उठाओ’, काटना हो तो ‘काटो’ बोलिए।"},
+    "incomingUnknown": {"hi": "अनजान नंबर से कॉल है। उठाना हो तो ‘उठाओ’, काटना हो तो ‘काटो’ बोलिए।",
+                        "en": "A call from an unknown number. Say ‘answer’ or ‘decline’.",
+                        "hinglish": "Unknown number से call है। उठाना हो तो ‘उठाओ’, काटना हो तो ‘काटो’ बोलिए।"},
     "answeringCall": {"hi": "कॉल उठा रहा हूँ।", "en": "Answering.", "hinglish": "Call उठा रहा हूँ।"},
     "callDeclined": {"hi": "ठीक है, कॉल काट दिया और मैसेज भेज दिया कि आप बाद में कॉल करेंगे।",
                      "en": "Okay, I declined it and texted that you will call back.",
@@ -196,7 +199,7 @@ AND = {"hi": " और ", "en": " and ", "hinglish": " और "}
 STATUS = {
     "listening": "सुन रहा हूँ · Listening",
     "confirm": "हाँ या ना बोलिए · Say yes or no",
-    "handoff_maps": "मैप खुल गया · DriveSafe keeps listening",
+    "handoff_maps": "मैप खुल गया · बंद करें: “Orion, मैप बंद करो”",
     "handoff_call": "कॉल स्क्रीन खुली · Tap the green button",
     "handoff_message": "मैसेज तैयार · Tap Send in Telegram",
     "handoff_calling": "कॉल लग रहा है · Calling",
@@ -212,7 +215,7 @@ STATUS = {
 # the same lines in the rider's own language (Hindi / Hinglish keep the two-language line above)
 STATUS_LANG = {
     "mr": {
-        "listening": "ऐकतोय", "confirm": "बोला: “Orion हो” किंवा “Orion नाही”", "handoff_maps": "मॅप उघडला · DriveSafe ऐकत राहील",
+        "listening": "ऐकतोय", "confirm": "बोला: “Orion हो” किंवा “Orion नाही”", "handoff_maps": "मॅप उघडला · बंद करा: “Orion, नकाशा बंद कर”",
         "handoff_call": "कॉल स्क्रीन उघडली · हिरवं बटण दाबा", "handoff_message": "मेसेज तयार · पाठवा दाबा",
         "handoff_calling": "कॉल लागतोय", "handoff_sms": "मेसेज जातोय", "handoff_ride": "कॅब ॲप उघडलं · तिथे Confirm दाबा",
         "handoff_sos": "मदत बोलावतोय", "handoff_112": "112 चा कॉल स्क्रीन · हिरवं बटण दाबा",
@@ -220,7 +223,7 @@ STATUS_LANG = {
         "unclear": "पुन्हा बोला · प्रयत्न {used}/{max}", "gave_up": "थांबून पुन्हा प्रयत्न करा",
     },
     "en": {
-        "listening": "Listening", "confirm": "Say “Orion yes” or “Orion no”", "handoff_maps": "Maps is open · DriveSafe keeps listening",
+        "listening": "Listening", "confirm": "Say “Orion yes” or “Orion no”", "handoff_maps": "Maps is open · To close: “Orion, close Maps”",
         "handoff_call": "Call screen open · Tap the green button", "handoff_message": "Message ready · Tap Send",
         "handoff_calling": "Calling", "handoff_sms": "Sending SMS", "handoff_ride": "Cab app open · Tap Confirm there",
         "handoff_sos": "Getting help", "handoff_112": "112 dial screen · Tap the green button",
@@ -230,7 +233,7 @@ STATUS_LANG = {
 }
 # the app shows one language (lock_lang): Hindi / Hinglish riders get these instead of the two-language STATUS
 STATUS_APP_HI = {
-    "listening": "सुन रहा हूँ", "confirm": "बोलिए: “Orion हाँ” या “Orion ना”", "handoff_maps": "मैप खुल गया · DriveSafe सुन रहा है",
+    "listening": "सुन रहा हूँ", "confirm": "बोलिए: “Orion हाँ” या “Orion ना”", "handoff_maps": "मैप खुल गया · बंद करें: “Orion, मैप बंद करो”",
     "handoff_call": "कॉल स्क्रीन खुली · हरा बटन दबाइए", "handoff_message": "मैसेज तैयार · भेजें दबाइए",
     "handoff_calling": "कॉल लग रहा है", "handoff_sms": "मैसेज जा रहा है", "handoff_ride": "कैब ऐप खुल गया · वहाँ Confirm दबाइए",
     "handoff_sos": "मदद बुलाई जा रही है", "handoff_112": "112 का कॉल स्क्रीन · हरा बटन दबाइए",
@@ -238,22 +241,33 @@ STATUS_APP_HI = {
     "unclear": "फिर से बोलिए · कोशिश {used}/{max}", "gave_up": "रुककर फिर कोशिश करें",
 }
 YES_NO_HINT = "हाँ या ना बोलिए · Say yes or no"
-SOS_HINT = "रोकना हो तो ना बोलिए · Say ना to stop"
+SOS_HINT = "रोकना हो तो ना या रुको बोलिए · Say no or stop"
+CALL_HINT = "“उठाओ” या “काटो” बोलिए · Say answer or decline"
 CRASH_HINT = "ठीक हैं तो हाँ बोलिए · Say हाँ if you are okay"
 
 # The app's cards in ONE language (the language picked after ON; English = English only). The website keeps the
 # bilingual lines above. Keys: the bilingual text or the default button word -> per language.
 CARD_WORDS: dict[str, dict[str, str]] = {
     YES_NO_HINT: {"hi": "बोलिए: “Orion हाँ” या “Orion ना”", "hinglish": "बोलिए: “Orion हाँ” या “Orion ना”",
-                  "mr": "बोला: “Orion हो” किंवा “Orion नाही”", "en": "Say “Orion yes” or “Orion no”"},
-    SOS_HINT: {"hi": "रोकना हो तो ना बोलिए", "hinglish": "रोकना हो तो ना बोलिए", "mr": "थांबवायचं असेल तर नाही बोला", "en": "Say no to stop"},
-    CRASH_HINT: {"hi": "ठीक हैं तो हाँ बोलिए", "hinglish": "ठीक हैं तो हाँ बोलिए", "mr": "ठीक असाल तर हो बोला", "en": "Say yes if you are okay"},
-    "हाँ": {"mr": "हो", "en": "Yes"},
-    "ना": {"mr": "नाही", "en": "No"},
-    "ठीक हूँ": {"mr": "ठीक आहे", "en": "I'm okay"},
-    "मदद": {"mr": "मदत", "en": "I need help"},
+                  "mr": "बोला: “Orion हो” किंवा “Orion नाही”", "en": "Say “Orion yes” or “Orion no”",
+                  "kn": "“Orion ಹೌದು” ಅಥವಾ “Orion ಬೇಡ” ಅನ್ನಿ"},
+    SOS_HINT: {"hi": "रोकना हो तो “ना” या “रुको” बोलिए", "hinglish": "रोकना हो तो “ना” या “रुको” बोलिए",
+               "mr": "थांबवायचं असेल तर “नाही” किंवा “थांबा” बोला", "en": "Say “no” or “stop” to cancel",
+               "kn": "ನಿಲ್ಲಿಸಲು “ಬೇಡ” ಅಥವಾ “ನಿಲ್ಲಿಸು” ಅನ್ನಿ"},
+    CRASH_HINT: {"hi": "ठीक हैं तो हाँ बोलिए", "hinglish": "ठीक हैं तो हाँ बोलिए", "mr": "ठीक असाल तर हो बोला", "en": "Say yes if you are okay",
+                 "kn": "ಚೆನ್ನಾಗಿದ್ದರೆ “ಹೌದು” ಅನ್ನಿ"},
+    # the ringing phone: "Orion" is not needed, and the buttons are the words to say
+    CALL_HINT: {"hi": "बोलिए: “उठाओ” या “काटो”", "hinglish": "बोलिए: “उठाओ” या “काटो”", "mr": "बोला: “उचला” किंवा “कट करा”",
+                "en": "Say “answer” or “decline”", "kn": "“ಎತ್ತು” ಅಥವಾ “ಕಟ್ ಮಾಡು” ಅನ್ನಿ"},
+    "उठाओ": {"mr": "उचला", "en": "Answer", "kn": "ಎತ್ತು"},
+    "काटो": {"mr": "कट करा", "en": "Decline", "kn": "ಕಟ್ ಮಾಡು"},
+    "हाँ": {"mr": "हो", "en": "Yes", "kn": "ಹೌದು"},
+    "ना": {"mr": "नाही", "en": "No", "kn": "ಬೇಡ"},
+    "ठीक हूँ": {"mr": "ठीक आहे", "en": "I'm okay", "kn": "ಚೆನ್ನಾಗಿದ್ದೀನಿ"},
+    "मदद": {"mr": "मदत", "en": "I need help", "kn": "ಸಹಾಯ ಬೇಕು"},
     "गिरने का झटका लगा · Hard fall detected": {"hi": "गिरने का झटका लगा", "hinglish": "गिरने का झटका लगा",
-                                             "mr": "जोराचा धक्का बसला", "en": "Hard fall detected"},
+                                             "mr": "जोराचा धक्का बसला", "en": "Hard fall detected",
+                                             "kn": "ಜೋರಾಗಿ ಬಿದ್ದ ಹಾಗಿದೆ"},
 }
 HANDOFF = {  # kind -> (subtitle prefix, button, hint) per language
     "maps": {"hi": ("गूगल मैप्स", "Maps खोलें", "Maps न खुले तो दबाइए"),
@@ -285,6 +299,8 @@ TRY_SAYING = {
     "hi": ["घर चलो", "स्टेशन जाना है", "कस्टमर को कॉल करो"],
     "en": ["Take me home", "I want to go to the station", "Call the customer"],
     "hinglish": ["Ghar chalo", "Station jaana hai", "Customer ko call karo"],
+    "mr": ["घरी चल", "स्टेशनला जायचं आहे", "कस्टमरला फोन लाव"],  # Marathi / Kannada riders saw the English chips
+    "kn": ["ಮನೆಗೆ ಹೋಗೋಣ", "ಸ್ಟೇಷನ್‌ಗೆ ಹೋಗಬೇಕು", "ಕಸ್ಟಮರ್‌ಗೆ ಕಾಲ್ ಮಾಡು"],
 }
 
 
@@ -314,7 +330,7 @@ MR_REPLIES: dict[str, str] = {
     "routeAvoid": "{avoid} टाळून {place} चा रस्ता सुरू करतोय.",
     "routeAvoidWeb": "{place} चा रस्ता उघडतोय. {avoid} टाळायचं असेल तर मॅपमध्ये रूट ऑप्शन निवडा.",
     "routeFrom": "{origin} पासून {place} चा रस्ता दाखवतोय.",
-    "mapsOpened": "गूगल मॅप्स उघडलं. कुठे जायचं असेल तर ठिकाण सांगा.",
+    "mapsOpened": "गूगल मॅप्स उघडलं. ठिकाण सांगा; बंद करायचं असेल तर ‘Orion, नकाशा बंद कर’.",
     "searching": "तुमच्या जवळ {query} दाखवतोय.",  # neutral: right for "दवाखाना" and "दवाखाने" alike
     "showPlace": "{place} मॅपवर दाखवतोय.",
     "trafficHere": "जवळपासचं ट्रॅफिक मॅपवर दाखवतोय.",
@@ -346,8 +362,8 @@ MR_REPLIES: dict[str, str] = {
     "appClosed": "ठीक आहे, ॲप बंद केलं.",
     "ending": "ड्राइव्ह मोड बंद करतोय.",
     "nothingToRepeat": "पुन्हा सांगण्यासारखं काही नाही.",
-    "incomingCall": "{name} चा कॉल आहे, उचलू का?",
-    "incomingUnknown": "अनोळखी नंबरवरून कॉल आहे, उचलू का?",
+    "incomingCall": "{name} चा कॉल आहे. उचलायचा असेल तर ‘उचला’, कट करायचा असेल तर ‘कट करा’ म्हणा.",
+    "incomingUnknown": "अनोळखी नंबरवरून कॉल आहे. उचलायचा असेल तर ‘उचला’, कट करायचा असेल तर ‘कट करा’ म्हणा.",
     "answeringCall": "कॉल उचलतोय.",
     "callDeclined": "ठीक आहे, कॉल कट केला आणि नंतर कॉल करतो असा मेसेज पाठवला.",
     "callDeclinedNoSms": "ठीक आहे, कॉल कट केला.",
@@ -360,7 +376,7 @@ MR_REPLIES: dict[str, str] = {
     "unclearNoisy": "खूप आवाज आहे. फोनजवळ, मोठ्याने बोला.",
     "crashCheck": "तुम्ही ठीक आहात का? ठीक असाल तर हो म्हणा.",
     "crashOk": "ठीक आहे. सावकाश चालवा.",
-    "sosArmed": "{names} ला मदतीसाठी बोलावतोय. थांबवायचं असेल तर नाही म्हणा.",
+    "sosArmed": "{names} ला मदतीसाठी बोलावतोय. थांबवायचं असेल तर ‘नाही’ किंवा ‘थांबा’ म्हणा.",
     "sosSent": "मदत बोलावली आहे. {name} ला कॉल लावतोय आणि लोकेशन पाठवलं आहे.",
     "sosSentNext": "मदत बोलावली आहे, लोकेशन पाठवलं आहे. {name} ला कॉल लावतोय, उचलला नाही तर {next} ला लावेन.",
     "sosNoContacts": "इमर्जन्सी कॉन्टॅक्ट सेव्ह नाही. 112 ची कॉल स्क्रीन उघडतोय, हिरवं बटण दाबा.",
@@ -458,7 +474,7 @@ KN_REPLIES: dict[str, str] = {
     "routeAvoid": "{avoid} ಬಿಟ್ಟು {place} ಕಡೆಗೆ ದಾರಿ ಶುರು ಮಾಡ್ತಿದ್ದೀನಿ.",
     "routeAvoidWeb": "{place} ದಾರಿ ತೆರೆಯುತ್ತಿದ್ದೀನಿ. {avoid} ಬಿಡಬೇಕಾದರೆ ಮ್ಯಾಪ್‌ನಲ್ಲಿ ರೂಟ್ ಆಪ್ಷನ್ ಆಯ್ಕೆ ಮಾಡಿ.",
     "routeFrom": "{origin} ಇಂದ {place} ವರೆಗಿನ ದಾರಿ ತೋರಿಸ್ತಿದ್ದೀನಿ.",
-    "mapsOpened": "ಗೂಗಲ್ ಮ್ಯಾಪ್ಸ್ ತೆರೆಯಿತು. ಎಲ್ಲಿಗೆ ಹೋಗಬೇಕು ಅಂತ ಹೇಳಿ.",
+    "mapsOpened": "ಗೂಗಲ್ ಮ್ಯಾಪ್ಸ್ ತೆರೆಯಿತು. ಜಾಗ ಹೇಳಿ; ಮುಚ್ಚಬೇಕಾದರೆ ‘Orion, ಮ್ಯಾಪ್ ಬಂದ್ ಮಾಡು’.",
     "searching": "ಹತ್ತಿರದ {query} ತೋರಿಸ್ತಿದ್ದೀನಿ.",
     "showPlace": "{place} ಮ್ಯಾಪ್‌ನಲ್ಲಿ ತೋರಿಸ್ತಿದ್ದೀನಿ.",
     "trafficHere": "ಹತ್ತಿರದ ಟ್ರಾಫಿಕ್ ಮ್ಯಾಪ್‌ನಲ್ಲಿ ತೋರಿಸ್ತಿದ್ದೀನಿ.",
@@ -490,8 +506,8 @@ KN_REPLIES: dict[str, str] = {
     "appClosed": "ಸರಿ, ಆ್ಯಪ್ ಬಂದ್ ಮಾಡಿದೆ.",
     "ending": "ಡ್ರೈವ್ ಮೋಡ್ ನಿಲ್ಲಿಸ್ತಿದ್ದೀನಿ.",
     "nothingToRepeat": "ಮತ್ತೆ ಹೇಳೋಕೆ ಏನೂ ಇಲ್ಲ.",
-    "incomingCall": "{name} ಅವರ ಕಾಲ್ ಬರ್ತಿದೆ, ಎತ್ತಲಾ?",
-    "incomingUnknown": "ಗೊತ್ತಿಲ್ಲದ ನಂಬರ್‌ನಿಂದ ಕಾಲ್ ಬರ್ತಿದೆ, ಎತ್ತಲಾ?",
+    "incomingCall": "{name} ಅವರ ಕಾಲ್ ಬರ್ತಿದೆ. ಎತ್ತಬೇಕಾದರೆ ‘ಎತ್ತು’, ಕಟ್ ಮಾಡಬೇಕಾದರೆ ‘ಕಟ್ ಮಾಡು’ ಅನ್ನಿ.",
+    "incomingUnknown": "ಗೊತ್ತಿಲ್ಲದ ನಂಬರ್‌ನಿಂದ ಕಾಲ್ ಬರ್ತಿದೆ. ಎತ್ತಬೇಕಾದರೆ ‘ಎತ್ತು’, ಕಟ್ ಮಾಡಬೇಕಾದರೆ ‘ಕಟ್ ಮಾಡು’ ಅನ್ನಿ.",
     "answeringCall": "ಕಾಲ್ ಎತ್ತುತ್ತಿದ್ದೀನಿ.",
     "callDeclined": "ಸರಿ, ಕಾಲ್ ಕಟ್ ಮಾಡಿದೆ, ಆಮೇಲೆ ಕಾಲ್ ಮಾಡ್ತೀನಿ ಅಂತ ಮೆಸೇಜ್ ಕಳಿಸಿದೆ.",
     "callDeclinedNoSms": "ಸರಿ, ಕಾಲ್ ಕಟ್ ಮಾಡಿದೆ.",
@@ -503,7 +519,7 @@ KN_REPLIES: dict[str, str] = {
     "unclearNoisy": "ತುಂಬಾ ಗದ್ದಲ ಇದೆ. ಫೋನ್ ಹತ್ತಿರ, ಜೋರಾಗಿ ಮಾತಾಡಿ.",
     "crashCheck": "ನೀವು ಚೆನ್ನಾಗಿದ್ದೀರಾ? ಚೆನ್ನಾಗಿದ್ದರೆ ಹೌದು ಅನ್ನಿ.",
     "crashOk": "ಸರಿ. ನಿಧಾನವಾಗಿ ಓಡಿಸಿ.",
-    "sosArmed": "{names} ಅವರನ್ನು ಸಹಾಯಕ್ಕೆ ಕರೆಯುತ್ತಿದ್ದೀನಿ. ನಿಲ್ಲಿಸಬೇಕಾದರೆ ಬೇಡ ಅನ್ನಿ.",
+    "sosArmed": "{names} ಅವರನ್ನು ಸಹಾಯಕ್ಕೆ ಕರೆಯುತ್ತಿದ್ದೀನಿ. ನಿಲ್ಲಿಸಬೇಕಾದರೆ ‘ಬೇಡ’ ಅಥವಾ ‘ನಿಲ್ಲಿಸು’ ಅನ್ನಿ.",
     "sosSent": "ಸಹಾಯ ಕರೆದಿದ್ದೀನಿ. {name} ಅವರಿಗೆ ಕಾಲ್ ಮಾಡ್ತಿದ್ದೀನಿ, ಲೊಕೇಶನ್ ಕಳಿಸಿದ್ದೀನಿ.",
     "sosSentNext": "ಸಹಾಯ ಕರೆದಿದ್ದೀನಿ, ಲೊಕೇಶನ್ ಕಳಿಸಿದ್ದೀನಿ. {name} ಅವರಿಗೆ ಕಾಲ್ ಮಾಡ್ತಿದ್ದೀನಿ, ಎತ್ತದಿದ್ದರೆ {next} ಅವರಿಗೆ ಮಾಡ್ತೀನಿ.",
     "sosNoContacts": "ಎಮರ್ಜೆನ್ಸಿ ಕಾಂಟ್ಯಾಕ್ಟ್ ಸೇವ್ ಆಗಿಲ್ಲ. 112 ಕಾಲ್ ಸ್ಕ್ರೀನ್ ತೆರೆಯುತ್ತಿದ್ದೀನಿ, ಹಸಿರು ಬಟನ್ ಒತ್ತಿ.",
@@ -548,7 +564,7 @@ TRY_SAYING["kn"] = ["ಮನೆಗೆ ಹೋಗೋಣ", "ಸ್ಟೇಷನ್‌
 AGO["kn"] = ("ಈಗಷ್ಟೇ", "{n} ನಿಮಿಷದ ಹಿಂದೆ", "{n} ಗಂಟೆ ಹಿಂದೆ", "ನಿನ್ನೆ", "{n} ದಿನದ ಹಿಂದೆ")
 UNKNOWN_CALLER["kn"] = "ಗೊತ್ತಿಲ್ಲದ ನಂಬರ್"
 STATUS_LANG["kn"] = {
-    "listening": "ಕೇಳ್ತಿದ್ದೀನಿ", "confirm": "“Orion ಹೌದು” ಅಥವಾ “Orion ಬೇಡ” ಅನ್ನಿ", "handoff_maps": "ಮ್ಯಾಪ್ ತೆರೆಯಿತು · DriveSafe ಕೇಳ್ತಾನೇ ಇರುತ್ತೆ",
+    "listening": "ಕೇಳ್ತಿದ್ದೀನಿ", "confirm": "“Orion ಹೌದು” ಅಥವಾ “Orion ಬೇಡ” ಅನ್ನಿ", "handoff_maps": "ಮ್ಯಾಪ್ ತೆರೆಯಿತು · ಮುಚ್ಚಲು: “Orion, ಮ್ಯಾಪ್ ಬಂದ್ ಮಾಡು”",
     "handoff_call": "ಕಾಲ್ ಸ್ಕ್ರೀನ್ ತೆರೆಯಿತು · ಹಸಿರು ಬಟನ್ ಒತ್ತಿ", "handoff_message": "ಮೆಸೇಜ್ ರೆಡಿ · ಕಳಿಸು ಒತ್ತಿ",
     "handoff_calling": "ಕಾಲ್ ಹೋಗ್ತಿದೆ", "handoff_sms": "ಮೆಸೇಜ್ ಹೋಗ್ತಿದೆ", "handoff_ride": "ಕ್ಯಾಬ್ ಆ್ಯಪ್ ತೆರೆಯಿತು · ಅಲ್ಲಿ Confirm ಒತ್ತಿ",
     "handoff_sos": "ಸಹಾಯ ಕರೆಯುತ್ತಿದ್ದೀನಿ", "handoff_112": "112 ಕಾಲ್ ಸ್ಕ್ರೀನ್ · ಹಸಿರು ಬಟನ್ ಒತ್ತಿ",

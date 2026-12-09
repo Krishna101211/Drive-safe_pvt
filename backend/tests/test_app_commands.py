@@ -55,3 +55,40 @@ def test_maps_band_karo_is_honest_when_the_maps_helper_is_off():
     on = turn("maps band karo", nav="Koramangala", helper=True)
     assert on.reply == "ठीक है, मैप बंद कर दिया।"
     assert on.ui.handoff is None and on.ui.screen == "listening"  # no "Maps खोलें" button after closing it
+
+
+# ---- teaching the rider what to say (docs: tester feedback 9 Dec) ----
+from app.schemas import Pending  # noqa: E402
+
+
+@pytest.mark.parametrize("lang,yes,no", [("hi", "उठाओ", "काटो"), ("mr", "उचला", "कट करा"), ("en", "Answer", "Decline"), ("kn", "ಎತ್ತು", "ಕಟ್ ಮಾಡು")])
+def test_incoming_call_teaches_one_consistent_answer(lang, yes, no):
+    """Spoken line, buttons and hint all name the same two words, and those words really answer / decline."""
+    req = TurnRequest(event="incoming_call", caller=Contact(name="Rahul", phone="+919800000001"), lang=lang, platform="android",
+                      profile=P, lock_lang=True)
+    r = asyncio.run(run_turn(req, features=features_for("v3"), job=DEMO_JOB))
+    assert r.ui.card.yes == yes and r.ui.card.no == no
+    assert "Orion" not in r.ui.card.hint  # while it rings the name is not needed
+    for word, act in ((yes, "answer_call"), (no, "reject_call")):
+        a = turn(word.lower(), lang) if False else asyncio.run(run_turn(TurnRequest(
+            text=word, lang=lang, platform="android", profile=P, lock_lang=True,
+            context=Context(pending=Pending(ask="confirm", intent="incoming_call", contact=Contact(name="Rahul", phone="+919800000001")))),
+            features=features_for("v3"), job=DEMO_JOB))
+        assert a.action and a.action.type == act, (lang, word)
+
+
+@pytest.mark.parametrize("lang", ["hi", "mr", "en", "kn"])
+def test_maps_status_tells_how_to_close_it(lang):
+    r = turn({"hi": "मैप खोलो", "mr": "नकाशा उघड", "en": "open maps", "kn": "ಮ್ಯಾಪ್ ಓಪನ್ ಮಾಡು"}[lang], lang)
+    assert "Orion" in r.ui.status and "Orion" in r.reply  # "बंद करें: “Orion, मैप बंद करो”"
+
+
+@pytest.mark.parametrize("lang,stop", [("hi", "रुको"), ("mr", "थांबा"), ("en", "stop"), ("kn", "ನಿಲ್ಲಿಸು")])
+def test_the_sos_stop_word_on_screen_really_stops_it(lang, stop):
+    prof = Profile(city="Bengaluru", emergency_contacts=[Contact(name="Aai", phone="+919800000003")])
+    armed = asyncio.run(run_turn(TurnRequest(text={"hi": "बचाओ", "mr": "मला वाचवा", "en": "help me", "kn": "ಕಾಪಾಡಿ"}[lang],
+                                             lang=lang, platform="android", profile=prof, lock_lang=True), features=features_for("v3"), job=DEMO_JOB))
+    assert stop in armed.ui.card.hint or stop in armed.reply
+    stopped = asyncio.run(run_turn(TurnRequest(text=stop, lang=lang, platform="android", profile=prof, lock_lang=True, context=armed.context),
+                                   features=features_for("v3"), job=DEMO_JOB))
+    assert stopped.intent["intent"] == "sos_cancel"

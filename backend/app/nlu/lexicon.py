@@ -539,3 +539,4 @@ COME_BACK = ["drivesafe kholo", "drive safe kholo", "open drivesafe", "open driv
 POWER_OFF = ["band ho jao", "bandh ho jao", "so jao", "बंद हो जाओ", "सो जाओ", "drivesafe band karo", "drive safe band karo",
              "drivesafe off", "ड्राइवसेफ बंद करो", "ड्राइव सेफ बंद करो", "turn off drivesafe", "switch off drivesafe",
              "बंद हो जा", "झोप", "झोप आता", "ಬಂದ್ ಆಗು", "ಮಲಗು", "ಡ್ರೈವ್‌ಸೇಫ್ ಬಂದ್ ಮಾಡು"]
+CANCEL += ["ನಿಲ್ಲಿಸು", "ನಿಲ್ಲಿಸಿ"]  # Kannada "stop": the SOS countdown says so

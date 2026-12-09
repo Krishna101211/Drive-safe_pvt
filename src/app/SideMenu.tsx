@@ -7,7 +7,8 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import type { Settings } from '../data/settings';
 import { DriveSafeNative, isNative, type HeadsetState } from '../native/DriveSafeNative';
-import { Bike, Car, Chevron, Cross, Headset, Keyboard, Logout, Moon, People, Phone, Pin, Refresh } from '../ui/lineIcons';
+import { Bike, Car, Chevron, Cross, Headset, Keyboard, Logout, Mic, Moon, People, Phone, Pin, Refresh } from '../ui/lineIcons';
+import { commandsFor } from './HelpScreen';
 import { copy, LANG_NAME, LANGS } from './copy';
 import { Brand, Glow, OrionSphere, Sky, type GlowTone } from './orion';
 import type { WisprMode } from './useAppDrive';
@@ -22,6 +23,8 @@ type Props = {
   onSos: () => void;
   onContacts: () => void;
   onBluetooth: () => void;
+  /** "बोलकर क्या-क्या": every command, in the rider's language */
+  onHelp: () => void;
   onSetup: () => void;
   onExit: () => void;
   onClose: () => void;
@@ -91,6 +94,7 @@ export function SideMenu(p: Props) {
       <button type="button" className="o-btn o-btn-red o-menu-sos" onClick={p.onSos}><Phone size={22} /> {c.sosNow}</button>
 
       <div className="o-mlist">
+        <Row icon={<Mic size={24} stroke={2.1} />} tone="violet" title={commandsFor(s.lang).open} right={<Chev />} onClick={p.onHelp} />
         <Row icon={<People size={24} stroke={2.1} />} tone="pink" title={people} right={<Chev />} onClick={p.onContacts} />
         <Row icon={<Headset size={24} stroke={2.1} />} tone="sky" title={c.headset} onClick={p.onBluetooth}
           label={`${c.headset} · ${connected ? c.headsetOn : c.headsetOff}`}

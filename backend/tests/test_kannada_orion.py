@@ -108,7 +108,7 @@ def test_kannada_incoming_call():
     ring = TurnRequest(event="incoming_call", caller=Contact(name="Rahul Sharma", phone="+919999900001"), lang="kn",
                        platform="android", profile=PROFILE, lock_lang=True)
     r = asyncio.run(run_turn(ring, features=features_for("v2"), job=DEMO_JOB))
-    assert "ಎತ್ತಲಾ" in r.reply
+    assert "‘ಎತ್ತು’" in r.reply and "‘ಕಟ್ ಮಾಡು’" in r.reply  # the answer words are taught
     assert turn("ಎತ್ತು", context=r.context).action.type == "answer_call"
     assert turn("ಕಟ್ ಮಾಡು", context=r.context).action.type == "reject_call"
 

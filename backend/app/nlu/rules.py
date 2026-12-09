@@ -483,7 +483,9 @@ def _one(text: str, asked: str) -> dict:
                 return _u("change_destination", destination=new_place, mode=mode, avoid=avoid)
 
     # "paas mein petrol pump dikhao" / "nearest hospital" / "raste mein petrol pump" / answer to "what to find?"
-    if _any(p, _NEARBY) or _any(p, _SEARCH) or _any(p, _ON_WAY) or asked == "query":
+    # "Rahul ko bolo raaste mein hoon" / "tell Rahul I am on the way": a message, not a search on the way
+    on_way = _any(p, _ON_WAY) and not _any(p, _MESSAGE)
+    if _any(p, _NEARBY) or _any(p, _SEARCH) or on_way or asked == "query":
         return _u("search_nearby", query=place or None) if place or asked != "query" else _u("unknown")
 
     app = find_app(text)  # "WhatsApp kholo", "YouTube खोलो", "ಸ್ವಿಗ್ಗಿ ತೆರೆ"

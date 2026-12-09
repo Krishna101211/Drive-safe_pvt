@@ -33,7 +33,7 @@ from . import actions
 
 if TYPE_CHECKING:
     from ..nlu.semantic import SemanticNlu
-from .replies import (AND, CARD_WORDS, CRASH_HINT, HANDOFF, SOS_HINT, STATUS, STATUS_APP_HI, STATUS_LANG, TRY_SAYING, UNKNOWN_CALLER, YES_NO_HINT, ago, label,
+from .replies import (AND, CALL_HINT, CARD_WORDS, CRASH_HINT, HANDOFF, SOS_HINT, STATUS, STATUS_APP_HI, STATUS_LANG, TRY_SAYING, UNKNOWN_CALLER, YES_NO_HINT, ago, label,
                       render)
 
 MAX_MISSES = 2  # "didn't understand" twice in a row -> stop asking (design: "Try 1 of 2")
@@ -762,7 +762,7 @@ class _Turn:
             self.highlight = c.name
         return self.out(q, pending=Pending(ask="confirm", intent="incoming_call", contact=c),
                         card=Card(icon="call", title=c.name or pretty_phone(c.phone) or "?", subtitle=pretty_phone(c.phone),
-                                  question=q, hint=YES_NO_HINT))
+                                  question=q, hint=CALL_HINT, yes="उठाओ", no="काटो"))
 
     def answer_incoming(self, c: Contact | None) -> TurnResponse:
         name = c.name if c else ""

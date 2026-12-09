@@ -14,6 +14,7 @@ import { EmergencyPicker } from './AppSetup';
 import { DEBUG } from './debug';
 import { Avatar, CountdownRing, Sheet, useCountdown } from './glass';
 import { Brand, Glow, MenuGlyph, OrionSphere, Sky, WithOrion, type GlowTone, type OrionMood } from './orion';
+import { HelpScreen, RotatingExample } from './HelpScreen';
 import { SideMenu } from './SideMenu';
 import { useAppDrive, type WisprMode } from './useAppDrive';
 import { useBackButton } from './useBack';
@@ -79,8 +80,8 @@ export function IncomingCall({ card, known, lang, say }: { card: Card; known: bo
       </div>
       <footer className="scr-foot">
         <div className="o-pair">
-          <button type="button" className="o-btn o-btn-88 o-btn-call o-glass" onClick={() => say(card.no)}><PhoneDown size={24} stroke={2.6} /> {c.decline} · {card.no}</button>
-          <button type="button" className="o-btn o-btn-88 o-btn-call o-btn-main" onClick={() => say(card.yes)}><Phone size={24} stroke={2.6} /> {c.answer} · {card.yes}</button>
+          <button type="button" className="o-btn o-btn-88 o-btn-call o-glass" onClick={() => say(card.no)}><PhoneDown size={24} stroke={2.6} /> {card.no}</button>
+          <button type="button" className="o-btn o-btn-88 o-btn-call o-btn-main" onClick={() => say(card.yes)}><Phone size={24} stroke={2.6} /> {card.yes}</button>
         </div>
         <p className="o-hint" style={{ marginTop: 2 }}><Mic size={18} /> {c.callHint}</p>
       </footer>
@@ -309,7 +310,7 @@ type ViewProps = {
   wispr?: { mode: WisprMode; waiting: boolean; submit: (text: string) => void };
   onRemoveEmergency: (p: Contact) => void; onSetup: () => void; onCrashTest?: () => void;
   /** open at first (the gallery and tests): the ☰ menu, the SOS people or "before you start" */
-  openPanel?: 'menu' | 'safety' | 'start' | null;
+  openPanel?: 'menu' | 'safety' | 'start' | 'help' | null;
 };
 
 /**
@@ -324,10 +325,10 @@ export function HomeView({
   const c = copy(settings.lang);
   const emergency = settings.emergencyContacts ?? [];
   /** what is open over the home screen: the ☰ menu, the SOS people (from the menu), or "before you start" */
-  const [panel, setPanel] = useState<'menu' | 'safety' | 'start' | null>(openPanel);
+  const [panel, setPanel] = useState<'menu' | 'safety' | 'start' | 'help' | null>(openPanel);
   const wisprMode = wispr?.mode ?? 'off';
   useBackButton(() => {
-    if (panel === 'safety') { setPanel('menu'); return true; } // back from the SOS people = the menu again
+    if (panel === 'safety' || panel === 'help') { setPanel('menu'); return true; } // back from a sub-screen = the menu again
     if (panel) { setPanel(null); return true; }
     // back on the crash check = "I'm okay" (its ना means "send help"); on any other yes / no card = ना
     if (card) { say(snap.pending === 'crash_check' ? card.yes : card.no); return true; }
@@ -425,7 +426,7 @@ export function HomeView({
               wisprMode !== 'keyboard' && !snap.pending && mood === 'on' && (
                 <>
                   <p className="o-say">{snap.awake ? c.orionAwake : <WithOrion text={c.orionHint} />}</p>
-                  {!snap.awake && <p className="o-example o-soft">{c.orionExample}</p>}
+                  {!snap.awake && <RotatingExample lang={settings.lang} onOpen={() => setPanel('help')} />}
                 </>
               )
             )}
@@ -500,9 +501,11 @@ export function HomeView({
         <SideMenu settings={settings} headset={headset} wisprMode={wisprMode} emergencyCount={emergency.length}
           onChange={onChange} onToggleTheme={onToggleTheme} onClose={() => setPanel(null)}
           onSos={() => { setPanel(null); say('emergency'); }}
-          onContacts={() => setPanel('safety')} onBluetooth={onBluetooth}
+          onContacts={() => setPanel('safety')} onBluetooth={onBluetooth} onHelp={() => setPanel('help')}
           onSetup={() => { setPanel(null); onSetup(); }} onExit={onExit} />
       )}
+
+      {panel === 'help' && <HelpScreen lang={settings.lang} onBack={() => setPanel('menu')} />}
 
       {panel === 'safety' && (
         <SosPeople settings={settings} onChange={onChange} onBack={() => setPanel('menu')}

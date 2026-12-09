@@ -20,8 +20,8 @@ def ring(lang="hi", caller=RAHUL):
     return turn(lang, event="incoming_call", caller=caller)
 
 
-@pytest.mark.parametrize("lang,question", [("hi", "Rahul Sharma का कॉल है, उठाऊँ?"), ("en", "Rahul Sharma is calling. Answer?"),
-                                           ("hinglish", "Rahul Sharma का call है, उठाऊँ?"), ("mr", "Rahul Sharma चा कॉल आहे, उचलू का?")])
+@pytest.mark.parametrize("lang,question", [("hi", "Rahul Sharma का कॉल है। उठाना हो तो ‘उठाओ’, काटना हो तो ‘काटो’ बोलिए।"), ("en", "Rahul Sharma is calling. Say ‘answer’ or ‘decline’."),
+                                           ("hinglish", "Rahul Sharma का call है। उठाना हो तो ‘उठाओ’, काटना हो तो ‘काटो’ बोलिए।"), ("mr", "Rahul Sharma चा कॉल आहे. उचलायचा असेल तर ‘उचला’, कट करायचा असेल तर ‘कट करा’ म्हणा.")])
 def test_ringing_asks_in_the_riders_language(lang, question):
     r = ring(lang)
     assert r.reply == question and r.expect == "confirm" and r.action is None
@@ -30,7 +30,7 @@ def test_ringing_asks_in_the_riders_language(lang, question):
 
 def test_unknown_number_is_named_as_unknown():
     r = ring("hi", Contact(name="", phone="+918888800000"))
-    assert r.reply == "अनजान नंबर से कॉल है, उठाऊँ?" and r.ui.card.title == "+91 88888 00000"
+    assert r.reply == "अनजान नंबर से कॉल है। उठाना हो तो ‘उठाओ’, काटना हो तो ‘काटो’ बोलिए।" and r.ui.card.title == "+91 88888 00000"
 
 
 @pytest.mark.parametrize("lang,yes", [("hi", "हाँ"), ("en", "yes"), ("mr", "हो"), ("hinglish", "haan uthao")])
@@ -69,14 +69,14 @@ def test_call_question_keeps_the_conversation_language():
     ctx = ring("hi").context.model_dump()
     ctx["lang"] = "mr"
     r = turn("hi", event="incoming_call", caller=RAHUL, context=ctx)
-    assert r.reply == "Rahul Sharma चा कॉल आहे, उचलू का?"
+    assert r.reply == "Rahul Sharma चा कॉल आहे. उचलायचा असेल तर ‘उचला’, कट करायचा असेल तर ‘कट करा’ म्हणा."
 
 
 def test_api_accepts_incoming_call_event(make_client):
     c = make_client(sarvam=False, groq=False)
     r = c.post("/api/v1/turn", json={"event": "incoming_call", "lang": "hi", "platform": "android",
                                      "caller": {"name": "Rahul Sharma", "phone": "+919999900001"}}).json()
-    assert r["reply"] == "Rahul Sharma का कॉल है, उठाऊँ?"
+    assert r["reply"] == "Rahul Sharma का कॉल है। उठाना हो तो ‘उठाओ’, काटना हो तो ‘काटो’ बोलिए।"
     r = c.post("/api/v1/turn", json={"text": "हाँ", "lang": "hi", "platform": "android", "context": r["context"]}).json()
     assert r["action"]["type"] == "answer_call"
 

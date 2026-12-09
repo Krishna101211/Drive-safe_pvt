@@ -53,7 +53,7 @@ def test_okay_answers_after_a_fall():
 def test_spoken_sos_arms_a_countdown_and_can_be_stopped_with_na():
     armed = turn("बचाओ")
     assert armed.intent["intent"] == "sos" and armed.understood_by == "rules"
-    assert armed.reply == "Mummy और Rahul Sharma को मदद के लिए बुला रहा हूँ। रोकना हो तो ना बोलिए।"
+    assert armed.reply == "Mummy और Rahul Sharma को मदद के लिए बुला रहा हूँ। रोकना हो तो ‘ना’ या ‘रुको’ बोलिए।"
     assert armed.action.type == "sos" and armed.action.delay_s == actions.SOS_SECONDS and armed.action.auto
     assert [c.name for c in armed.action.contacts] == ["Mummy", "Rahul Sharma"]
     assert armed.expect == "confirm" and armed.context.pending.intent == "sos"
