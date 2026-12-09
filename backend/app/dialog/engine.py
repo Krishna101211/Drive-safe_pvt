@@ -414,10 +414,10 @@ class _Turn:
             return self.route(u, changed=intent == "change_destination")
         if intent == "open_maps":  # open Maps, then keep listening: the rider can say a place next
             return self.say("mapsOpened", action=actions.open_maps(), pending=Pending(ask="destination", intent="directions"))
-        if intent == "show_place" and u.get("destination") and (
-                rules.mentions_nearby(self.spoken) or places.kind_of(u["destination"])):
+        spot = u.get("destination") or u.get("query")  # the AI puts "hospital" in either field
+        if intent == "show_place" and spot and (rules.mentions_nearby(self.spoken) or places.kind_of(spot)):
             # "जवळ दवाखाना कुठे आहे", "ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆ ಎಲ್ಲಿದೆ", "हॉस्पिटल कहाँ है": the nearest one, not one place by that name
-            intent, u = "search_nearby", {**u, "intent": "search_nearby", "query": u["destination"], "destination": None}
+            intent, u = "search_nearby", {**u, "intent": "search_nearby", "query": spot, "destination": None}
             self.intent = {**self.intent, "intent": "search_nearby", "query": u["query"], "destination": None}
         if intent == "search_nearby":
             if not u["query"]:
@@ -616,6 +616,7 @@ class _Turn:
 
     # =============== show a place / traffic / how far (no navigation, no card needed) ===============
     def show_place(self, u: dict) -> TurnResponse:
+        u = {**u, "destination": u.get("destination") or u.get("query")}  # the AI sometimes puts the place in query
         if not u.get("destination"):
             return self._ask_place("askPlace", u, "show_place")
         place, said, _ = self.resolve(u["destination"])

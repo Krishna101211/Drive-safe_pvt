@@ -35,11 +35,19 @@ def test_2_7_yes_no_words(text, yn):
 
 # 3: "near" + "where is" -> the nearest one; a named place stays "show that place"
 @pytest.mark.parametrize("text,lang", [("जवळ दवाखाना कुठे आहे", "mr"), ("ಹತ್ತಿರದ ಆಸ್ಪತ್ರೆ ಎಲ್ಲಿದೆ", "kn"), ("हॉस्पिटल कहाँ है", "hi")])
-def test_3_near_where_is_searches_nearby(text, lang):
+@pytest.mark.parametrize("field", ["destination", "query"])  # live Render put "hospital" in query (v13 check)
+def test_3_near_where_is_searches_nearby(text, lang, field):
     async def model(t, asked):  # what the AI answered in the accuracy run
-        return {"intent": "show_place", "destination": "hospital", "origin": None, "mode": None, "query": None}
+        return {"intent": "show_place", "destination": None, "origin": None, "mode": None, "query": None, field: "hospital"}
     r = turn(text, lang, model)
     assert r.action.type == "search" and r.action.android_uri == "geo:0,0?q=hospital"
+
+
+def test_3_named_place_in_query_is_shown_not_asked():
+    async def model(t, asked):
+        return {"intent": "show_place", "destination": None, "origin": None, "mode": None, "query": "Majestic"}
+    r = turn("Majestic kahan hai", "hi", model)
+    assert r.action is not None and r.action.type == "show_place"
 
 
 def test_3_guard_named_place_is_still_shown():
