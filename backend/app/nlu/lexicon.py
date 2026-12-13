@@ -469,9 +469,19 @@ CLOSE = ["band karo", "band kar do", "band kardo", "band kar", "band", "bandh ka
          "बंद करो", "बंद कर दो", "बंद कर", "बंद", "बंद करा", "एग्जिट", "एक्जिट", "एक्ज़िट", "क्लोज", "क्लोज करो", "स्टॉप",
          "स्टॉप करो", "हटाओ", "ಬಂದ್", "ಬಂದ್ ಮಾಡು", "ಬಂದ್ ಮಾಡಿ", "ಕ್ಲೋಸ್", "ಕ್ಲೋಸ್ ಮಾಡು", "ನಿಲ್ಲಿಸು", "ನಿಲ್ಲಿಸಿ", "ಮುಚ್ಚು",
          "ಎಕ್ಸಿಟ್"]
+# "leave" said to Maps: "maps se bahar aao", "मैप्स से बाहर निकलो", "नकाशातून बाहेर ये", "ಮ್ಯಾಪ್‌ನಿಂದ ಹೊರಗೆ ಬಾ",
+# "get out of maps". Only with Maps named (or while Maps is guiding and the sentence is short), never "शहर से बाहर चलो".
+CLOSE += ["bahar aao", "bahar aa jao", "bahar niklo", "bahar nikalo", "bahar nikal", "bahar nikal jao", "baahar aao",
+          "बाहर आओ", "बाहर आ जाओ", "बाहर निकलो", "बाहर निकल", "बाहर निकल जाओ", "बाहर निकालो",
+          "बाहेर ये", "बाहेर या", "बाहेर पड", "बाहेर पडा", "बाहेर निघ", "baher ye", "baher pad",
+          "ಹೊರಗೆ ಬಾ", "ಹೊರಗೆ ಬನ್ನಿ", "ಹೊರ ಬಾ", "ಹೊರಬಾ", "horage baa",
+          "get out", "leave", "quit", "come out"]
 CLOSE_MAPS_OBJ = ["maps", "map", "google maps", "google map", "navigation", "navigate", "route", "naksha", "gps",
                   "मैप", "मैप्स", "नक्शा", "नेविगेशन", "रूट", "नकाशा", "नेव्हिगेशन", "ಮ್ಯಾಪ್", "ಮ್ಯಾಪ್ಸ್", "ನಕ್ಷೆ",
                   "ನ್ಯಾವಿಗೇಶನ್", "ರೂಟ್"]
+# Marathi / Kannada glue "from" onto the word: "नकाशातून", "मॅपमधून", "ಮ್ಯಾಪ್‌ನಿಂದ"
+CLOSE_MAPS_OBJ += ["नकाशातून", "नकाशावरून", "मॅप", "मॅप्स", "मॅपमधून", "मॅप्समधून", "मॅपवरून", "नेव्हिगेशनमधून", "mapmadhun",
+                   "ಮ್ಯಾಪ್‌ನಿಂದ", "ಮ್ಯಾಪ್ನಿಂದ", "ಮ್ಯಾಪ್ಸ್‌ನಿಂದ", "ಮ್ಯಾಪ್ಸ್ನಿಂದ", "ನಕ್ಷೆಯಿಂದ", "ನ್ಯಾವಿಗೇಶನ್‌ನಿಂದ", "ನ್ಯಾವಿಗೇಶನ್ನಿಂದ"]
 CLOSE_APP_OBJ = ["app", "ऐप", "ॲप", "ಆ್ಯಪ್", "ಆಪ್", "whatsapp", "telegram", "uber", "ola", "rapido", "swiggy", "zomato",
                  "व्हाट्सएप", "टेलीग्राम", "उबर", "ओला", "रैपिडो"]
 CLOSE_QUESTION = ["kya", "hai kya", "क्या", "है क्या", "आहे का", "का", "ಇದೆಯಾ", "ಆ", "?", "kab", "kyun", "कब", "क्यों"]

@@ -155,9 +155,16 @@ public class DriveSafeNativePlugin extends Plugin {
     /** After Maps came forward: try its close button every 0.5 s for up to ~2.5 s, then DriveSafe comes back either way. */
     private static void closeMapsSoon(Context ctx, int attempt) {
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            if (MapsRouteHelper.exitNavigation() || attempt >= 4) IslandService.openApp(ctx);
+            if (MapsRouteHelper.exitNavigation()) backToDriveSafeSoon(ctx);
+            else if (attempt >= 4) IslandService.openApp(ctx);
             else closeMapsSoon(ctx, attempt + 1);
         }, attempt == 0 ? 700 : 500);
+    }
+
+    /** Maps' close button was pressed: Maps may now ask "Exit navigation?" (the helper presses Yes, onAccessibilityEvent).
+     * Come back to DriveSafe 1.2 s later, so that question is answered while Maps is still in front. */
+    private static void backToDriveSafeSoon(Context ctx) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> IslandService.openApp(ctx), 1200);
     }
 
     /** back on the home screen: go to the background like the home button (DriveSafe keeps listening while ON) */
@@ -692,7 +699,7 @@ public class DriveSafeNativePlugin extends Plugin {
             } else if ("close_maps".equals(type)) {
                 // "Orion, maps band karo": press Maps' own exit (needs the Maps helper switched on), then come back
                 if (MapsRouteHelper.exitNavigation()) {
-                    IslandService.openApp(ctx);
+                    backToDriveSafeSoon(ctx); // first let the helper answer Maps' "Exit navigation?" with Yes
                     result = "closed";
                 } else if (MapsRouteHelper.isOn() && bringMapsForward(ctx)) {
                     // Maps was behind DriveSafe (the rider was looking at DriveSafe): bring it forward, press its

@@ -92,3 +92,19 @@ def test_the_sos_stop_word_on_screen_really_stops_it(lang, stop):
     stopped = asyncio.run(run_turn(TurnRequest(text=stop, lang=lang, platform="android", profile=prof, lock_lang=True, context=armed.context),
                                    features=features_for("v3"), job=DEMO_JOB))
     assert stopped.intent["intent"] == "sos_cancel"
+
+
+# Teammate on a Moto G37 (13 Dec): "Orion maps se bahar aao" started a route to "बाहर आओ". "Leave" said to Maps is close.
+@pytest.mark.parametrize("text,lang", [("maps se bahar aao", "hi"), ("मैप्स से बाहर आओ", "hi"), ("मैप से बाहर निकलो", "hi"),
+                                       ("Maps se bahar nikal jao", "hi"), ("नकाशातून बाहेर ये", "mr"), ("मॅपमधून बाहेर पडा", "mr"),
+                                       ("ಮ್ಯಾಪ್‌ನಿಂದ ಹೊರಗೆ ಬಾ", "kn"), ("get out of maps", "en"), ("exit maps", "en")])
+def test_leave_maps_closes_maps_never_a_route(text, lang):
+    for nav in ("Koramangala", None):
+        r = turn(text, lang, nav=nav, helper=True)
+        assert r.action is not None and r.action.type == "close_maps", (text, nav, r.reply)
+
+
+@pytest.mark.parametrize("text", ["शहर से बाहर चलो", "Rahul ko bolo bahar aao", "Koramangala chalo"])
+def test_leave_words_do_not_steal_places_or_messages(text):
+    r = turn(text, nav="Indiranagar", helper=True)
+    assert r.action is None or r.action.type != "close_maps", r.reply
