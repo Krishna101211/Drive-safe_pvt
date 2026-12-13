@@ -29,6 +29,8 @@ export class NativeCloudSpeechProvider implements SpeechProvider {
     private onAudio: (info: { noisy: boolean; route: 'bluetooth' | 'phone' }) => void = () => undefined,
     /** lock = the language picked after ON */
     private opts: () => { lock?: boolean } = () => ({}),
+    /** a yes / no question is open (route card, incoming call, SOS, crash check): the answer is one short word */
+    private answering: () => boolean = () => false,
   ) {
     this.name = 'Sarvam / Groq';
   }
@@ -48,14 +50,18 @@ export class NativeCloudSpeechProvider implements SpeechProvider {
     let nameHeard = false;
     try {
       // Adaptive end of sentence: after a full phrase 0.85 s of quiet ends it; while the rider has said only a word
-      // or two ("Orion ..." and then thinking) it waits 1.5 s, so a pause after the name does not cut the command off
-      const rec = await DriveSafeNative.recordUtterance({ endSilenceMs: 850, shortEndSilenceMs: 1500 });
+      // or two ("Orion ..." and then thinking) it waits 1.5 s, so a pause after the name does not cut the command off.
+      // Answering a yes / no question ("हाँ", "ना", "उठाओ") needs no name and no thinking pause: 0.7 s ends it, so
+      // the answer is acted on about a second sooner (also over a Bluetooth headset, which adds its own delay).
+      const quick = this.answering();
+      const rec = await DriveSafeNative.recordUtterance(quick ? { endSilenceMs: 700, shortEndSilenceMs: 700 }
+        : { endSilenceMs: 850, shortEndSilenceMs: 1500 });
       wav = rec.wav;
       noisy = rec.noisy;
       route = rec.route;
       noise = rec.noise;
       nameHeard = !!rec.orion;
-      trace('recorded', { route: rec.route, noisy: rec.noisy, noise: rec.noise, snr: rec.snr, why: rec.why, orion: rec.orion });
+      trace('recorded', { route: rec.route, noisy: rec.noisy, noise: rec.noise, snr: rec.snr, why: rec.why, orion: rec.orion, quick });
       this.onAudio({ noisy: rec.noisy, route: rec.route });
     } catch (e) {
       if (signal.aborted) throw new SpeechError('aborted');

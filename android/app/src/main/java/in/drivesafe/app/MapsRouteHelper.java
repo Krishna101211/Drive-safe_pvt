@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.os.SystemClock;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 
 import java.util.List;
 import java.util.Locale;
@@ -50,23 +51,58 @@ public class MapsRouteHelper extends AccessibilityService {
         "नेविगेशन बंद करा", "नेव्हिगेशन बंद करा", "नेव्हिगेशनमधून बाहेर पडा", "ನ್ಯಾವಿಗೇಶನ್ ಮುಚ್ಚಿ", "ನ್ಯಾವಿಗೇಶನ್‌ನಿಂದ ನಿರ್ಗಮಿಸಿ",
     };
 
+    /** Short labels Maps may show on its exit button; they count only as the WHOLE label, never inside a sentence. */
+    static final String[] EXIT_SHORT = { "exit", "end", "बाहर निकलें", "बाहेर पडा", "ನಿರ್ಗಮಿಸಿ" };
+    static final String MAPS = "com.google.android.apps.maps";
+
+    /** Is this node's text or description Maps' exit / close-navigation button? (pure: unit tested) */
+    static boolean isExitLabel(CharSequence text, CharSequence desc) {
+        for (CharSequence c : new CharSequence[] { text, desc }) {
+            if (c == null) continue;
+            String s = c.toString().trim().toLowerCase(Locale.ROOT);
+            if (s.isEmpty()) continue;
+            for (String l : EXIT_BUTTON) if (s.contains(l.toLowerCase(Locale.ROOT))) return true;
+            for (String l : EXIT_SHORT) if (s.equals(l.toLowerCase(Locale.ROOT))) return true;
+        }
+        return false;
+    }
+
+    /** The helper is switched on (Settings → Accessibility) and running. */
+    public static boolean isOn() { return running != null; }
+
+    /** Maps' window on screen: the active one, else any visible window that belongs to Maps. */
+    private static AccessibilityNodeInfo mapsRoot(MapsRouteHelper s) {
+        AccessibilityNodeInfo root = s.getRootInActiveWindow();
+        if (root != null && root.getPackageName() != null && MAPS.contentEquals(root.getPackageName())) return root;
+        try {
+            for (AccessibilityWindowInfo w : s.getWindows()) {
+                AccessibilityNodeInfo r = w.getRoot();
+                if (r != null && r.getPackageName() != null && MAPS.contentEquals(r.getPackageName())) return r;
+            }
+        } catch (Exception ignored) { /* windows not available: the active window only */ }
+        return null;
+    }
+
     /**
      * "Orion, maps band karo": the rider asked by voice to stop the navigation. Presses Maps' own close button (and,
-     * through onAccessibilityEvent, its "Exit navigation?" Yes). Only when this helper is switched on and Maps is in
-     * front; returns false otherwise (DriveSafe then just comes to the front).
+     * through onAccessibilityEvent, its "Exit navigation?" Yes). Only when this helper is switched on and Maps is on
+     * screen; returns false otherwise (the caller brings Maps to the front and tries again, or DriveSafe comes back).
      */
     public static boolean exitNavigation() {
         MapsRouteHelper s = running;
         if (s == null) return false;
-        AccessibilityNodeInfo root = s.getRootInActiveWindow();
-        if (root == null || root.getPackageName() == null
-            || !"com.google.android.apps.maps".contentEquals(root.getPackageName())) return false;
+        AccessibilityNodeInfo root = mapsRoot(s);
+        if (root == null) return false;
         routeAt = SystemClock.elapsedRealtime(); // a following "Exit navigation?" may be answered Yes
-        for (String label : EXIT_BUTTON) {
-            for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(label)) {
-                AccessibilityNodeInfo b = n;
-                while (b != null && !b.isClickable()) b = b.getParent();
-                if (b != null && b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+        String[][] tries = { EXIT_BUTTON, EXIT_SHORT };
+        for (String[] labels : tries) {
+            for (String label : labels) {
+                for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(label)) {
+                    if (!isExitLabel(n.getText(), n.getContentDescription())) continue; // "exit" inside a sentence
+                    AccessibilityNodeInfo b = n;
+                    while (b != null && !b.isClickable()) b = b.getParent();
+                    if (b != null && b.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true;
+                }
             }
         }
         return false;

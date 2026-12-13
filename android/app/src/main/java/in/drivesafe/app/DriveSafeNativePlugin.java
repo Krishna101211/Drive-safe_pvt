@@ -140,6 +140,26 @@ public class DriveSafeNativePlugin extends Plugin {
         }
     }
 
+    /** Google Maps' own task (with its navigation) to the front. False when Maps is not installed. */
+    private static boolean bringMapsForward(Context ctx) {
+        Intent maps = ctx.getPackageManager().getLaunchIntentForPackage(MapsRouteHelper.MAPS);
+        if (maps == null) return false;
+        try {
+            ctx.startActivity(maps.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** After Maps came forward: try its close button every 0.5 s for up to ~2.5 s, then DriveSafe comes back either way. */
+    private static void closeMapsSoon(Context ctx, int attempt) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (MapsRouteHelper.exitNavigation() || attempt >= 4) IslandService.openApp(ctx);
+            else closeMapsSoon(ctx, attempt + 1);
+        }, attempt == 0 ? 700 : 500);
+    }
+
     /** back on the home screen: go to the background like the home button (DriveSafe keeps listening while ON) */
     @PluginMethod
     public void minimize(PluginCall call) {
@@ -671,9 +691,18 @@ public class DriveSafeNativePlugin extends Plugin {
                 }
             } else if ("close_maps".equals(type)) {
                 // "Orion, maps band karo": press Maps' own exit (needs the Maps helper switched on), then come back
-                boolean stopped = MapsRouteHelper.exitNavigation();
-                IslandService.openApp(ctx);
-                result = stopped ? "closed" : "front";
+                if (MapsRouteHelper.exitNavigation()) {
+                    IslandService.openApp(ctx);
+                    result = "closed";
+                } else if (MapsRouteHelper.isOn() && bringMapsForward(ctx)) {
+                    // Maps was behind DriveSafe (the rider was looking at DriveSafe): bring it forward, press its
+                    // close button once it is drawn, then come back to DriveSafe
+                    closeMapsSoon(ctx, 0);
+                    result = "closing";
+                } else {
+                    IslandService.openApp(ctx);
+                    result = "front";
+                }
             } else if ("close_app".equals(type)) {
                 IslandService.openApp(ctx); // the app DriveSafe opened goes behind; DriveSafe is in front again
                 result = "front";

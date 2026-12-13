@@ -28,6 +28,11 @@ async function readLastCall(): Promise<CallInfo | null> {
  *   actions:        android_uri in Google Maps; after हाँ, auto call / SMS (guide 4.3, 4.6)
  *   safety:         spoken SOS, the crash check after a hard fall, emergency contacts added by voice (src/app/safety.ts)
  */
+/** A yes / no question is on screen (route card, incoming call, SOS, crash check): the rider's answer is one word. */
+export function answeringYesNo(s: { active: boolean; ui: { screen: string; card: unknown } | null }): boolean {
+  return s.active && s.ui?.screen === 'confirm' && !!s.ui.card;
+}
+
 /** Settings the rider changed by voice ("मराठीत बोल", "dark mode") come back in profile_update.settings. */
 /** Tells the server whether the Maps helper is on, so "maps band karo" is answered honestly (checked on each request:
  * the rider may have switched it on in Settings meanwhile). */
@@ -108,7 +113,8 @@ export function useAppDrive(settings: Settings, onEmergencyContacts: (list: Cont
     ctrl.setProviders(cloudStt
       // no hint words: sending the city ("Pune") made Sarvam hear "Pune" in background noise
       ? [new NativeCloudSpeechProvider(() => [], () => settingsRef.current.city || null,
-          (a) => setNoisy(a.noisy && a.route === 'phone'), () => ({ lock: true })), new NativeSpeechProvider()]
+          (a) => setNoisy(a.noisy && a.route === 'phone'), () => ({ lock: true }), () => answeringYesNo(ctrl.getSnapshot())),
+        new NativeSpeechProvider()]
       : [new NativeSpeechProvider()]);
   }, [ctrl, cloudStt]);
   useEffect(() => {
