@@ -55,6 +55,27 @@ export function CountdownRing({ left, total, tone, size = 160 }: { left: number;
 }
 
 /**
+ * "Option C · morph capsules" (design §8): an unchosen item is a circle with its glyph or icon; the chosen one grows
+ * into a gradient capsule that shows its name. Used for language and bike / car (start sheet, ☰ menu).
+ */
+export function MorphChips<T extends string>({ label, value, items, onPick }: {
+  label: string; value: T; onPick: (v: T) => void;
+  items: { value: T; glyph: ReactNode; name: string; lang?: string }[];
+}) {
+  return (
+    <div className="o-morph" role="radiogroup" aria-label={label}>
+      {items.map((it) => (
+        <button key={it.value} type="button" role="radio" aria-checked={it.value === value} aria-label={it.name} lang={it.lang}
+          className="o-mc" onClick={() => onPick(it.value)}>
+          <span className="o-mc-disc" aria-hidden="true">{it.glyph}</span>
+          <span className="o-mc-name">{it.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
  * A bottom sheet over the dimmed screen. It closes three ways: the ✕ button (when shown), a tap on the dimmed area,
  * and a swipe down on the sheet (drag more than ~90 px, or a quick flick).
  */

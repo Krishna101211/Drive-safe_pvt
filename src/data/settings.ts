@@ -16,8 +16,6 @@ export type Settings = {
   emergencyContacts: Contact[];
   /** light = sunlight, dark = night. Changed in the ☰ menu or by voice ("dark mode") */
   theme: 'light' | 'dark';
-  /** the Wispr Flow switch in the ☰ menu: the rider talks to DriveSafe through Wispr Flow */
-  wispr: boolean;
   /** "Orion" first: DriveSafe acts only when the rider says its name ("Orion, Aai ko call karo"). SOS words and
    * answers to DriveSafe's own question never need it. Switch in the ☰ menu (off = every sentence counts). */
   orion: boolean;
@@ -33,7 +31,6 @@ export const DEFAULTS: Settings = {
   threshold: 0.5,
   emergencyContacts: [],
   theme: 'light',
-  wispr: false,
   orion: true,
 };
 
@@ -59,7 +56,6 @@ export function loadSettings(): Settings {
     const s = raw ? { ...DEFAULTS, ...JSON.parse(raw) } : { ...DEFAULTS };
     if (!['hi', 'en', 'mr', 'kn'].includes(s.lang)) s.lang = 'hi'; // Marathi / Kannada stay after a restart
     if (s.theme !== 'dark') s.theme = 'light';
-    s.wispr = s.wispr === true;
     s.orion = s.orion !== false;
     if (!Array.isArray(s.emergencyContacts)) s.emergencyContacts = [];
     return s;

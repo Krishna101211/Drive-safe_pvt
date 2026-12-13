@@ -10,8 +10,9 @@ import { BRIGHT_ORION, BRIGHT_STARS, NIGHT_ORION, NIGHT_STARS, ORION_VIEWBOX } f
 export type OrionMood = 'off' | 'idle' | 'on' | 'thinking' | 'replying' | 'unclear' | 'done';
 
 /**
- * The sphere: ground shadow, colour bloom, halo ring, three ripples, then the glass ball with its nebula, tiny stars,
- * centre glow, the three belt stars of Orion, a shine and a rim. Everything is measured in em, so `size` (any CSS
+ * The sphere: ground shadow, colour bloom, three moving ripples (listening only; no fixed ring, rim line or ring
+ * shadow), then the glass ball with its nebula, tiny stars, centre glow, the three belt stars of Orion, a shine and
+ * its soft inner edge. Everything is measured in em, so `size` (any CSS
  * length, e.g. min(56vw, 30dvh, 220px)) scales the whole sphere the way the design does at 44, 60, 160 or 220 px.
  * Moods change by CSS transitions (no jumps): switching ON brightens the ball, the ripples fade in, the float grows.
  */
@@ -23,8 +24,7 @@ export function OrionSphere({ size, mood = 'idle', className = '', children }: {
       <div className="or-ground" />
       <div className="or-float">
         <div className="or-bloom"><i /></div>
-        <div className="or-halo" />
-        <div className="or-ripples"><i /><i /></div>
+        <div className="or-ripples"><i /><i /><i /></div>
         <div className="or-ball">
           <div className="or-nebula" />
           <div className="or-dust" />

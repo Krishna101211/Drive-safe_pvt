@@ -3,7 +3,6 @@ import type { DriveController, Snapshot } from '../core/driveController';
 import { DriveSafeNative, type IslandMode } from '../native/DriveSafeNative';
 import { reopenAction } from '../platform/android';
 import type { UiLang } from '../data/settings';
-import { copy } from './copy';
 
 /** The island's own few words, in the rider's language (everything else comes from the backend). */
 const ISLAND: Record<UiLang, { listening: string; yes: string; no: string }> = {
@@ -39,27 +38,14 @@ function once(): boolean {
 }
 
 export function useIsland(ctrl: DriveController, snap: Snapshot, onBackground: (bg: boolean) => void, lang: UiLang = 'hi',
-  wispr: { on: boolean; submit: (text: string) => void } = { on: false, submit: () => undefined }, dark = false) {
+  dark = false) {
   const bg = useRef(false);
   const last = useRef('');
   const words = ISLAND[lang] ?? ISLAND.hi;
   const wordsRef = useRef(words);
   wordsRef.current = words;
-  const submitRef = useRef(wispr.submit);
-  submitRef.current = wispr.submit;
-
-  // Wispr mode: the island gets a text box the Wispr Flow keyboard types into while DriveSafe is in the background
-  useEffect(() => {
-    const c = copy(lang);
-    void DriveSafeNative.islandWispr({ enabled: wispr.on && snap.active, hint: c.wisprBox, send: c.wisprSend, help: c.wisprIslandHelp })
-      .catch(() => undefined);
-  }, [wispr.on, snap.active, lang]);
   // the floating card follows the app's theme (no white flash over Maps at night)
   useEffect(() => { void DriveSafeNative.islandTheme({ dark }).catch(() => undefined); }, [dark]);
-  useEffect(() => {
-    const sub = DriveSafeNative.addListener('islandText', (e) => submitRef.current(e.text));
-    return () => { void sub.then((h) => h.remove()).catch(() => undefined); };
-  }, []);
 
   useEffect(() => {
     if (snap.active) void DriveSafeNative.islandStart().catch(() => undefined);

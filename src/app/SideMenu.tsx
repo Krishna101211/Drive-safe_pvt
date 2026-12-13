@@ -1,23 +1,27 @@
 /**
  * The ☰ menu (design AN-06 night / AB-06 bright, "B capsules"): the Orion sphere and name, SOS, then one-line
- * capsules joined by a faint dotted line like a constellation (emergency people, headset, Wispr Flow, night theme,
- * setup again), the language and bike / car chips, and Exit at the bottom.
- * It slides in from the left and closes four ways: ✕, a swipe to the left, Android back, and any choice that leaves it.
+ * capsules joined by a faint dotted line like a constellation (emergency people, headset, night theme, setup again),
+ * the language and bike / car morph choosers, and Exit at the bottom.
+ * It grows out of the ☰ button as a circle and shrinks back into it (design M2), and closes four ways: ✕, a swipe to
+ * the left, Android back, and any choice that leaves it.
  */
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode, type TouchEvent } from 'react';
 import type { Settings } from '../data/settings';
 import { DriveSafeNative, isNative, type HeadsetState } from '../native/DriveSafeNative';
-import { Bike, Car, Chevron, Cross, Headset, Keyboard, Logout, Mic, Moon, People, Phone, Pin, Refresh } from '../ui/lineIcons';
+import { Bike, Car, Chevron, Cross, Headset, Logout, Mic, Moon, People, Phone, Pin, Refresh } from '../ui/lineIcons';
 import { commandsFor } from './HelpScreen';
-import { copy, LANG_NAME, LANGS } from './copy';
+import { copy, LANG_LETTER, LANG_NAME, LANGS } from './copy';
+import { MorphChips } from './glass';
 import { Brand, Glow, OrionSphere, Sky, type GlowTone } from './orion';
-import type { WisprMode } from './useAppDrive';
 
 type Props = {
   settings: Settings;
   headset: HeadsetState | null;
-  wisprMode: WisprMode;
   emergencyCount: number;
+  /** closing: shrink back into the ☰ button (the parent unmounts the menu after 650 ms) */
+  closing?: boolean;
+  /** the centre of the ☰ button on screen: where the menu grows from */
+  at?: { x: number; y: number } | null;
   onChange: (s: Settings) => void;
   onToggleTheme: (from?: { x: number; y: number }) => void;
   onSos: () => void;
@@ -82,7 +86,9 @@ export function SideMenu(p: Props) {
   const people = p.emergencyCount ? `${c.contacts} · ${p.emergencyCount}` : c.contacts;
 
   return (
-    <nav className="o-menu" aria-label={c.menu} style={dx ? { transform: `translateX(${dx}px)`, opacity: 1 + dx / 600, transition: 'none' } : undefined}
+    <nav className={'o-menu o-m2' + (p.closing ? ' closing' : '')} aria-label={c.menu}
+      style={{ ...(p.at ? { '--m2x': `${p.at.x}px`, '--m2y': `${p.at.y}px` } : {}),
+        ...(dx ? { transform: `translateX(${dx}px)`, opacity: 1 + dx / 600, transition: 'none' } : {}) } as CSSProperties}
       onTouchStart={onStart} onTouchMove={onMove} onTouchEnd={onEnd} onTouchCancel={onEnd}>
       <Sky />
       <header className="o-menu-head">
@@ -99,8 +105,6 @@ export function SideMenu(p: Props) {
         <Row icon={<Headset size={24} stroke={2.1} />} tone="sky" title={c.headset} onClick={p.onBluetooth}
           label={`${c.headset} · ${connected ? c.headsetOn : c.headsetOff}`}
           right={<span className={'o-mrow-status' + (connected ? ' on' : '')}>{connected ? c.headsetOn : c.headsetOff}</span>} />
-        <Row icon={<Keyboard size={24} stroke={2.1} />} tone="violet" title="Wispr Flow" role="switch" checked={s.wispr} label="Wispr Flow"
-          right={<Mini on={s.wispr} />} onClick={() => set({ wispr: !s.wispr })} />
         <Row icon={<Pin size={24} stroke={2.1} />} tone="amber" title={c.mapsAuto} role="switch" checked={mapsAuto} label={c.mapsAuto}
           right={<Mini on={mapsAuto} />} onClick={() => void DriveSafeNative.openMapsHelperSettings().catch(() => undefined)} />
         <Row icon={<Moon size={24} stroke={2.1} />} tone="indigo" title={c.dark} role="switch" checked={s.theme === 'dark'} label={c.dark}
@@ -115,18 +119,13 @@ export function SideMenu(p: Props) {
       <section className="o-mgroup o-soft" aria-label={`${c.language} · ${c.vehicle}`}>
         <div className="o-group">
           <b className="o-group-label">{c.language}</b>
-          <div className="o-chips" role="radiogroup" aria-label={c.language}>
-            {LANGS.map((l) => (
-              <button key={l} type="button" role="radio" aria-checked={s.lang === l} onClick={() => set({ lang: l })} lang={l}>{LANG_NAME[l]}</button>
-            ))}
-          </div>
+          <MorphChips label={c.language} value={s.lang} onPick={(l) => set({ lang: l })}
+            items={LANGS.map((l) => ({ value: l, glyph: <span className="o-mc-letter" lang={l}>{LANG_LETTER[l]}</span>, name: LANG_NAME[l], lang: l }))} />
         </div>
         <div className="o-group">
           <b className="o-group-label">{c.vehicle}</b>
-          <div className="o-chips" role="radiogroup" aria-label={c.vehicle}>
-            <button type="button" role="radio" aria-checked={s.vehicle === 'bike'} onClick={() => set({ vehicle: 'bike' })}><Bike size={18} /> {c.bike}</button>
-            <button type="button" role="radio" aria-checked={s.vehicle === 'car'} onClick={() => set({ vehicle: 'car' })}><Car size={18} /> {c.car}</button>
-          </div>
+          <MorphChips label={c.vehicle} value={s.vehicle} onPick={(v) => set({ vehicle: v })}
+            items={[{ value: 'bike', glyph: <Bike size={22} />, name: c.bike }, { value: 'car', glyph: <Car size={22} />, name: c.car }]} />
         </div>
       </section>
 

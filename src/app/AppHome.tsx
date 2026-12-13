@@ -5,18 +5,18 @@ import type { Settings, UiLang } from '../data/settings';
 import { DriveSafeNative, isNative, type HeadsetState } from '../native/DriveSafeNative';
 import { micGranted, reopenAction, requestMic } from '../platform/android';
 import {
-  Back, Bike, Cab, Car, Check, Cross, Keyboard, Message, Mic, Phone, PhoneDown, Pin, Refresh, Search, Send, Warning,
+  Back, Bike, Cab, Car, Check, Cross, Message, Mic, Phone, PhoneDown, Pin, Refresh, Search, Send, Siren, Warning,
 } from '../ui/lineIcons';
 import { Highlighted } from '../ui/parts';
 import { useMic } from '../ui/useMic';
-import { copy, LANG_NAME, LANGS } from './copy';
+import { copy, LANG_LETTER, LANG_NAME, LANGS } from './copy';
 import { EmergencyPicker } from './AppSetup';
 import { DEBUG } from './debug';
-import { Avatar, CountdownRing, Sheet, useCountdown } from './glass';
+import { Avatar, CountdownRing, MorphChips, Sheet, useCountdown } from './glass';
 import { Brand, Glow, MenuGlyph, OrionSphere, Sky, WithOrion, type GlowTone, type OrionMood } from './orion';
 import { HelpScreen, RotatingExample } from './HelpScreen';
 import { SideMenu } from './SideMenu';
-import { useAppDrive, type WisprMode } from './useAppDrive';
+import { useAppDrive } from './useAppDrive';
 import { useBackButton } from './useBack';
 import { useIsland } from './useIsland';
 
@@ -26,12 +26,12 @@ type Props = {
 };
 type Card = NonNullable<Ui['card']>;
 
-/** The dock (design AN-02 / AN-04): plain glowing icons, no boxes. A tap says what the rider would say out loud. */
-const DOCK: { key: 'route' | 'call' | 'message' | 'cab'; tone: GlowTone; icon: ReactNode; say: Record<UiLang, string> }[] = [
+/** The dock (design 04): plain glowing icons, no boxes. A tap says what the rider would say out loud; SOS (red siren)
+ * is last and works even while DriveSafe is OFF. */
+const DOCK: { key: 'route' | 'call' | 'message'; tone: GlowTone; icon: ReactNode; say: Record<UiLang, string> }[] = [
   { key: 'route', tone: 'sky', icon: <Pin size={30} stroke={2.1} />, say: { hi: 'मैप्स खोलो', en: 'Open maps', mr: 'मॅप्स उघड', kn: 'ಮ್ಯಾಪ್ಸ್ ತೆರೆ' } },
   { key: 'call', tone: 'violet', icon: <Phone size={30} stroke={2.1} />, say: { hi: 'कॉल करो', en: 'Make a call', mr: 'कॉल कर', kn: 'ಕಾಲ್ ಮಾಡು' } },
   { key: 'message', tone: 'indigo', icon: <Message size={30} stroke={2.1} />, say: { hi: 'मैसेज भेजो', en: 'Send a message', mr: 'मेसेज पाठव', kn: 'ಮೆಸೇಜ್ ಕಳಿಸು' } },
-  { key: 'cab', tone: 'amber', icon: <Cab size={30} stroke={2.1} />, say: { hi: 'कैब बुक करो', en: 'Book a cab', mr: 'कॅब बुक कर', kn: 'ಕ್ಯಾಬ್ ಬುಕ್ ಮಾಡು' } },
 ];
 
 /** The picture on the yes / no card: a little map for places (design AN-07), a glowing icon for the rest. */
@@ -195,15 +195,11 @@ export default function AppHome({ settings, onChange, onSetup, onToggleTheme }: 
   const latest = useRef(settings);
   latest.current = settings;
   const setEmergency = (list: Contact[]) => onChange({ ...latest.current, emergencyContacts: list });
-  // "मराठीत बोल", "मैं कार चला रहा हूँ", "dark mode", "Wispr चालू करो": saved like a tap in the menu
+  // "मराठीत बोल", "मैं कार चला रहा हूँ", "dark mode": saved like a tap in the menu
   const fromVoice = (ch: SettingsChange) => onChange({ ...latest.current, ...ch });
-  const { ctrl, snap, server, serverChecked, applyProviders, headset, noisy, wisprText, wisprMode } =
-    useAppDrive(settings, setEmergency, fromVoice);
-  useIsland(ctrl, snap, applyProviders, settings.lang, { on: wisprMode === 'keyboard', submit: (t) => wisprText.submit(t) },
-    settings.theme === 'dark');
-  useMic(snap.active && wisprMode !== 'keyboard');
-  const [wisprWaiting, setWisprWaiting] = useState(false);
-  useEffect(() => wisprText.onWaiting(setWisprWaiting), [wisprText]);
+  const { ctrl, snap, server, serverChecked, applyProviders, headset, noisy } = useAppDrive(settings, setEmergency, fromVoice);
+  useIsland(ctrl, snap, applyProviders, settings.lang, settings.theme === 'dark');
+  useMic(snap.active);
 
   const start = async () => {
     // the mic permission is asked when the rider first switches ON, if setup was skipped
@@ -223,43 +219,8 @@ export default function AppHome({ settings, onChange, onSetup, onToggleTheme }: 
     <HomeView settings={settings} snap={snap} offline={serverChecked && !server} headset={headset} noisy={noisy}
       onStart={() => void start()} onStop={stop} onSay={(t) => void ctrl.answer(t)} onToggleTheme={onToggleTheme}
       onChange={onChange} onExit={exit} onBluetooth={() => void DriveSafeNative.openBluetoothSettings().catch(() => undefined)}
-      wispr={{ mode: wisprMode, waiting: wisprWaiting, submit: (t) => wisprText.submit(t) }}
       onRemoveEmergency={(p) => setEmergency(emergency.filter((e) => e.phone !== p.phone))} onSetup={onSetup}
       onCrashTest={() => void DriveSafeNative.crashTest()} />
-  );
-}
-
-/** The Wispr box (design AN-05): Wispr Flow (its keyboard) types the rider's words here; a short pause or Enter sends them. */
-function WisprBox({ lang, waiting, onSubmit }: { lang: UiLang; waiting: boolean; onSubmit: (text: string) => void }) {
-  const c = copy(lang);
-  const [text, setText] = useState('');
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const send = (t: string) => {
-    if (timer.current) clearTimeout(timer.current);
-    if (!t.trim()) return;
-    onSubmit(t);
-    setText('');
-  };
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  return (
-    <section className="o-wispr o-glass dimmable" aria-label="Wispr Flow">
-      <span className="o-wispr-title"><Keyboard size={20} stroke={2} /> Wispr Flow</span>
-      <div className="o-wispr-row o-soft">
-        <textarea value={text} rows={1} autoFocus placeholder={c.wisprBox} aria-label={c.wisprBox} lang={lang}
-          onChange={(e) => {
-            const t = e.target.value;
-            setText(t);
-            if (timer.current) clearTimeout(timer.current);
-            // Wispr Flow types a whole sentence at once: 1.5 s without new words = the rider has finished
-            timer.current = setTimeout(() => send(t), 1500);
-          }}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(text); } }} />
-        <button type="button" className="o-send" disabled={!text.trim()} onClick={() => send(text)} aria-label={c.wisprSend}>
-          <Send size={20} />
-        </button>
-      </div>
-      <small>{waiting ? c.wisprHelp : c.wisprWait}</small>
-    </section>
   );
 }
 
@@ -278,23 +239,13 @@ function StartSheet({ settings, onChange, onStart, onClose }: {
       </div>
       <div className="o-group">
         <b className="o-group-label">{c.language}</b>
-        <div className="o-chips" role="radiogroup" aria-label={c.language}>
-          {LANGS.map((l) => (
-            <button key={l} type="button" role="radio" aria-checked={settings.lang === l} lang={l}
-              onClick={() => onChange({ ...settings, lang: l })}>{LANG_NAME[l]}</button>
-          ))}
-        </div>
+        <MorphChips label={c.language} value={settings.lang} onPick={(l) => onChange({ ...settings, lang: l })}
+          items={LANGS.map((l) => ({ value: l, glyph: <span className="o-mc-letter" lang={l}>{LANG_LETTER[l]}</span>, name: LANG_NAME[l], lang: l }))} />
       </div>
       <div className="o-group">
         <b className="o-group-label">{c.vehicle}</b>
-        <div className="o-chips" role="radiogroup" aria-label={c.vehicle}>
-          <button type="button" role="radio" aria-checked={settings.vehicle === 'bike'} onClick={() => onChange({ ...settings, vehicle: 'bike' })}>
-            <Bike size={18} /> {c.bike}
-          </button>
-          <button type="button" role="radio" aria-checked={settings.vehicle === 'car'} onClick={() => onChange({ ...settings, vehicle: 'car' })}>
-            <Car size={18} /> {c.car}
-          </button>
-        </div>
+        <MorphChips label={c.vehicle} value={settings.vehicle} onPick={(v) => onChange({ ...settings, vehicle: v })}
+          items={[{ value: 'bike', glyph: <Bike size={22} />, name: c.bike }, { value: 'car', glyph: <Car size={22} />, name: c.car }]} />
       </div>
       <button type="button" className="o-btn o-btn-main" onClick={onStart}><Check size={24} stroke={2.6} /> {c.turnOn}</button>
     </Sheet>
@@ -307,28 +258,49 @@ type ViewProps = {
   onStart: () => void; onStop: () => void;
   onSay: (text: string) => void; onToggleTheme: (from?: { x: number; y: number }) => void;
   onChange: (s: Settings) => void; onExit: () => void; onBluetooth: () => void;
-  wispr?: { mode: WisprMode; waiting: boolean; submit: (text: string) => void };
   onRemoveEmergency: (p: Contact) => void; onSetup: () => void; onCrashTest?: () => void;
   /** open at first (the gallery and tests): the ☰ menu, the SOS people or "before you start" */
   openPanel?: 'menu' | 'safety' | 'start' | 'help' | null;
 };
 
 /**
- * What the home screen shows for a conversation snapshot (design AN-02 OFF, AN-04 listening, AN-05 Wispr box,
- * AN-07 yes / no). No microphone or server in here: easy to test. Every word on the cards comes from the backend's
+ * What the home screen shows for a conversation snapshot (design 04 OFF and listening: one screen, switching never
+ * reloads it; 07 yes / no). No microphone or server in here: easy to test. Every word on the cards comes from the backend's
  * `ui` object of each turn; only the short labels are local (copy.ts).
  */
 export function HomeView({
-  settings, snap, offline, headset, noisy, onStart, onStop, onSay, onToggleTheme, onChange, onExit, onBluetooth, wispr,
+  settings, snap, offline, headset, noisy, onStart, onStop, onSay, onToggleTheme, onChange, onExit, onBluetooth,
   onSetup, onCrashTest, openPanel = null,
 }: ViewProps) {
   const c = copy(settings.lang);
   const emergency = settings.emergencyContacts ?? [];
   /** what is open over the home screen: the ☰ menu, the SOS people (from the menu), or "before you start" */
   const [panel, setPanel] = useState<'menu' | 'safety' | 'start' | 'help' | null>(openPanel);
-  const wisprMode = wispr?.mode ?? 'off';
+  // the ☰ menu grows out of the ☰ button and shrinks back into it (design M2): it stays mounted while it closes
+  const menuBtn = useRef<HTMLButtonElement>(null);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const [menuClosing, setMenuClosing] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
+  const openMenu = () => {
+    const r = menuBtn.current?.getBoundingClientRect();
+    if (r) setMenuAt({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    setMenuClosing(false);
+    setPanel('menu');
+  };
+  const closeMenu = () => {
+    if (closeTimer.current) return;
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setMenuClosing(true);
+    closeTimer.current = setTimeout(() => {
+      closeTimer.current = null;
+      setMenuClosing(false);
+      setPanel((p) => (p === 'menu' ? null : p));
+    }, still ? 0 : 650);
+  };
   useBackButton(() => {
     if (panel === 'safety' || panel === 'help') { setPanel('menu'); return true; } // back from a sub-screen = the menu again
+    if (panel === 'menu') { closeMenu(); return true; }
     if (panel) { setPanel(null); return true; }
     // back on the crash check = "I'm okay" (its ना means "send help"); on any other yes / no card = ना
     if (card) { say(snap.pending === 'crash_check' ? card.yes : card.no); return true; }
@@ -361,7 +333,7 @@ export function HomeView({
     return () => clearTimeout(t);
   }, [loud, snap.heard]);
 
-  // a yes / no card (or a full-screen question) needs the whole screen: close the keyboard the Wispr box opened
+  // a yes / no card (or a full-screen question) needs the whole screen: close any open keyboard
   const asking = !!card;
   useEffect(() => {
     if (asking && document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -377,10 +349,10 @@ export function HomeView({
   const listening = c.listening.replace('…', '');
   const status = snap.partial ? listening : mood === 'thinking' ? ui?.status ?? '…' : ui?.status ?? listening;
   const noiseOn = snap.active && noiseShown;
-  const keyboard = snap.active && wisprMode === 'keyboard' && !!wispr;
   const showHandoff = !!(handoff && snap.action && handoffKey !== closedHandoff);
   const dimmed = !!card || showHandoff || panel === 'start';
-  const sphere = !snap.active ? 'min(52vw, 26dvh, 210px)' : keyboard ? 'min(40vw, 19dvh, 160px)' : 'min(54vw, 27dvh, 220px)';
+  // one size ON and OFF: switching changes only the sphere's look, the knob and the lines under it (design §5)
+  const sphere = 'min(54vw, 27dvh, 220px)';
   const tapDock = (text: string) => (snap.active ? say(text) : setPanel('start'));
 
   const theSwitch = (
@@ -393,9 +365,9 @@ export function HomeView({
 
   return (
     <main className={'scr' + (dimmed ? ' dimmed' : '')}>
-      <Sky constellation={snap.active ? undefined : 'home'} />
+      <Sky />
       <header className="o-head dimmable">
-        <button type="button" className="o-menu-btn" onClick={() => setPanel('menu')} aria-label={c.menu} aria-expanded={panel === 'menu'}>
+        <button type="button" ref={menuBtn} className="o-menu-btn" onClick={openMenu} aria-label={c.menu} aria-expanded={panel === 'menu'}>
           <MenuGlyph />
         </button>
         <Brand />
@@ -407,15 +379,12 @@ export function HomeView({
       <section className="o-stage dimmable" aria-live="polite">
         <OrionSphere size={sphere} mood={mood} />
         {!snap.active ? (
-          <>
-            <div className="o-rest">
-              <b>{c.resting}</b>
-              <span>{c.offHint}</span>
-            </div>
-            {theSwitch}
-          </>
+          <div className="o-rest">
+            <b>{c.resting}</b>
+            <span>{c.offHint}</span>
+          </div>
         ) : (
-          <>
+          <div className="o-lines">
             <p className="o-status">{status}</p>
             {words ? (
               <p className={'o-words' + (unclear ? ' unclear' : '')} key={words}>
@@ -423,21 +392,19 @@ export function HomeView({
               </p>
             ) : (
               // "Orion" first: tell the rider how to talk, until DriveSafe is asking something itself
-              wisprMode !== 'keyboard' && !snap.pending && mood === 'on' && (
+              !snap.pending && mood === 'on' && (
                 <>
                   <p className="o-say">{snap.awake ? c.orionAwake : <WithOrion text={c.orionHint} />}</p>
                   {!snap.awake && <RotatingExample lang={settings.lang} onOpen={() => setPanel('help')} />}
                 </>
               )
             )}
-          </>
+          </div>
         )}
         {snap.notice && <p className="o-notice">{snap.notice}</p>}
       </section>
 
-      {keyboard && wispr && <WisprBox lang={settings.lang} waiting={wispr.waiting} onSubmit={wispr.submit} />}
-
-      {snap.active && <div className="o-switch-row dimmable">{theSwitch}</div>}
+      <div className="o-switch-row dimmable">{theSwitch}</div>
 
       {unclear && (ui?.try_saying ?? []).length > 0 ? (
         <section className="o-try o-glass dimmable" aria-label={c.trySaying}>
@@ -454,6 +421,11 @@ export function HomeView({
               {c[d.key]}
             </button>
           ))}
+          {/* SOS always works, ON or OFF: the same as "SOS · मदद बुलाएँ" in the ☰ menu */}
+          <button type="button" className="o-dock-sos" onClick={() => say('emergency')} aria-label={c.sosNow}>
+            <Glow tone="red"><Siren size={30} stroke={2.1} /></Glow>
+            SOS
+          </button>
         </nav>
       )}
 
@@ -498,8 +470,8 @@ export function HomeView({
       )}
 
       {panel === 'menu' && (
-        <SideMenu settings={settings} headset={headset} wisprMode={wisprMode} emergencyCount={emergency.length}
-          onChange={onChange} onToggleTheme={onToggleTheme} onClose={() => setPanel(null)}
+        <SideMenu settings={settings} headset={headset} emergencyCount={emergency.length} closing={menuClosing} at={menuAt}
+          onChange={onChange} onToggleTheme={onToggleTheme} onClose={closeMenu}
           onSos={() => { setPanel(null); say('emergency'); }}
           onContacts={() => setPanel('safety')} onBluetooth={onBluetooth} onHelp={() => setPanel('help')}
           onSetup={() => { setPanel(null); onSetup(); }} onExit={onExit} />

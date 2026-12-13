@@ -213,7 +213,7 @@ export class DriveController {
     this.manualWake();
   }
 
-  /** The speech engine changed (e.g. the Wispr Flow switch): stop the current listen; the loop listens again with
+  /** The speech engine changed (e.g. the app went to the background): stop the current listen; the loop listens again with
    * the new engine. Nothing else changes (an open yes / no question stays open). */
   restartListening(): void {
     if (this.active && this.snap.state === 'listening') this.abort?.abort();
@@ -318,8 +318,7 @@ export class DriveController {
       }
       if (!this.alive(id)) break;
       this.patch({ engineUsed: heard.provider ?? 'browser', partial: '', noise: heard.noise ?? 'quiet' });
-      // words typed by Wispr Flow are meant for DriveSafe: they never need "Orion"
-      await this.handleUtterance(id, heard.text, heard.confidence, false, heard.language ?? null, heard.provider === 'wispr-flow',
+      await this.handleUtterance(id, heard.text, heard.confidence, false, heard.language ?? null, false,
         !!heard.nameHeard);
     }
     if (this.runId === id) this.endSession();

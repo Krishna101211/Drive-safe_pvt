@@ -39,10 +39,7 @@ const COPY = {
     openAgain: 'फिर खोलें',
     menu: 'मेन्यू', startTitle: 'शुरू करने से पहले', startLine: 'भाषा और गाड़ी चुनिए', language: 'भाषा', vehicle: 'गाड़ी',
     sosNow: 'SOS · मदद बुलाएँ', contacts: 'इमरजेंसी लोग', bluetooth: 'ब्लूटूथ हेडसेट', btConnected: 'जुड़ा है',
-    btNone: 'कोई हेडसेट नहीं जुड़ा', btOpen: 'खोलें', wisprOff: 'Wispr Flow ऐप से बात करें', wisprApi: 'चालू · बिना हाथ लगाए',
-    wisprKeyboard: 'चालू · Wispr बॉक्स में बोलिए', wisprBox: 'Wispr Flow से बोलिए…', wisprWait: 'DriveSafe बोल रहा है…',
-    wisprHelp: 'Wispr कीबोर्ड से बोलिए', wisprSend: 'भेजें',
-    wisprIslandHelp: 'यहाँ दबाइए · Wispr से बोलिए',
+    btNone: 'कोई हेडसेट नहीं जुड़ा', btOpen: 'खोलें',
     exit: 'DriveSafe से बाहर निकलें', switchOn: 'DriveSafe चालू करें', switchOff: 'DriveSafe बंद करें', shortcuts: 'शॉर्टकट',
     sayToChange: 'बोलकर भी बदलें: “मराठीत बोल”, “dark mode”', theme: 'थीम', backToMenu: 'मेन्यू पर वापस',
     orionTitle: '“Orion” पहले', orionSub: 'नाम सुनकर ही काम करे · SOS हमेशा चलेगा',
@@ -84,10 +81,7 @@ const COPY = {
     openAgain: 'पुन्हा उघडा',
     menu: 'मेनू', startTitle: 'सुरू करण्याआधी', startLine: 'भाषा आणि गाडी निवडा', language: 'भाषा', vehicle: 'गाडी',
     sosNow: 'SOS · मदत बोलवा', contacts: 'इमर्जन्सी लोक', bluetooth: 'ब्लूटूथ हेडसेट', btConnected: 'जोडलेला',
-    btNone: 'हेडसेट जोडलेला नाही', btOpen: 'उघडा', wisprOff: 'Wispr Flow ॲपमधून बोला', wisprApi: 'चालू · हात न लावता',
-    wisprKeyboard: 'चालू · Wispr बॉक्समध्ये बोला', wisprBox: 'Wispr Flow ने बोला…', wisprWait: 'DriveSafe बोलतोय…',
-    wisprHelp: 'Wispr कीबोर्डने बोला', wisprSend: 'पाठवा',
-    wisprIslandHelp: 'इथे दाबा · Wispr ने बोला',
+    btNone: 'हेडसेट जोडलेला नाही', btOpen: 'उघडा',
     exit: 'DriveSafe मधून बाहेर पडा', switchOn: 'DriveSafe चालू करा', switchOff: 'DriveSafe बंद करा', shortcuts: 'शॉर्टकट',
     sayToChange: 'बोलूनही बदला: “हिंदी में बोलो”, “dark mode”', theme: 'थीम', backToMenu: 'मेनूवर परत',
     orionTitle: '“Orion” आधी', orionSub: 'नाव ऐकल्यावरच काम करेल · SOS नेहमी चालेल',
@@ -129,10 +123,7 @@ const COPY = {
     openAgain: 'Open again',
     menu: 'Menu', startTitle: 'Before you start', startLine: 'Pick a language and vehicle', language: 'Language', vehicle: 'Vehicle',
     sosNow: 'SOS · call for help', contacts: 'Emergency contacts', bluetooth: 'Bluetooth headset', btConnected: 'connected',
-    btNone: 'No headset connected', btOpen: 'Open', wisprOff: 'Talk through the Wispr Flow app', wisprApi: 'On · hands-free',
-    wisprKeyboard: 'On · speak into the Wispr box', wisprBox: 'Speak with Wispr Flow…', wisprWait: 'DriveSafe is speaking…',
-    wisprHelp: 'Speak with the Wispr keyboard', wisprSend: 'Send',
-    wisprIslandHelp: 'Tap here · speak with Wispr',
+    btNone: 'No headset connected', btOpen: 'Open',
     exit: 'Exit DriveSafe', switchOn: 'Turn DriveSafe on', switchOff: 'Turn DriveSafe off', shortcuts: 'Shortcuts',
     sayToChange: 'Or say it: “speak in Hindi”, “dark mode”', theme: 'Theme', backToMenu: 'Back to menu',
     orionTitle: '“Orion” first', orionSub: 'Acts only when you say its name · SOS always works',
@@ -174,10 +165,7 @@ const COPY = {
     openAgain: 'ಮತ್ತೆ ತೆರೆಯಿರಿ',
     menu: 'ಮೆನು', startTitle: 'ಶುರು ಮಾಡೋ ಮುಂಚೆ', startLine: 'ಭಾಷೆ ಮತ್ತು ಗಾಡಿ ಆಯ್ಕೆ ಮಾಡಿ', language: 'ಭಾಷೆ', vehicle: 'ಗಾಡಿ',
     sosNow: 'SOS · ಸಹಾಯ ಕರೆಯಿರಿ', contacts: 'ತುರ್ತು ಕಾಂಟ್ಯಾಕ್ಟ್ಸ್', bluetooth: 'ಬ್ಲೂಟೂತ್ ಹೆಡ್‌ಸೆಟ್', btConnected: 'ಕನೆಕ್ಟ್ ಆಗಿದೆ',
-    btNone: 'ಹೆಡ್‌ಸೆಟ್ ಕನೆಕ್ಟ್ ಆಗಿಲ್ಲ', btOpen: 'ತೆರೆಯಿರಿ', wisprOff: 'Wispr Flow ಆ್ಯಪ್ ಮೂಲಕ ಮಾತಾಡಿ', wisprApi: 'ಆನ್ · ಕೈ ಮುಟ್ಟದೆ',
-    wisprKeyboard: 'ಆನ್ · Wispr ಬಾಕ್ಸ್‌ನಲ್ಲಿ ಮಾತಾಡಿ', wisprBox: 'Wispr Flow ಮೂಲಕ ಮಾತಾಡಿ…', wisprWait: 'DriveSafe ಮಾತಾಡ್ತಿದೆ…',
-    wisprHelp: 'Wispr ಕೀಬೋರ್ಡ್‌ನಲ್ಲಿ ಮಾತಾಡಿ', wisprSend: 'ಕಳಿಸಿ',
-    wisprIslandHelp: 'ಇಲ್ಲಿ ಒತ್ತಿ · Wispr ನಲ್ಲಿ ಮಾತಾಡಿ',
+    btNone: 'ಹೆಡ್‌ಸೆಟ್ ಕನೆಕ್ಟ್ ಆಗಿಲ್ಲ', btOpen: 'ತೆರೆಯಿರಿ',
     exit: 'DriveSafe ಇಂದ ಹೊರಗೆ', switchOn: 'DriveSafe ಆನ್ ಮಾಡಿ', switchOff: 'DriveSafe ಆಫ್ ಮಾಡಿ', shortcuts: 'ಶಾರ್ಟ್‌ಕಟ್',
     sayToChange: 'ಮಾತಿನಲ್ಲೂ ಬದಲಿಸಿ: “ಹಿಂದಿಯಲ್ಲಿ ಮಾತಾಡು”, “dark mode”', theme: 'ಥೀಮ್', backToMenu: 'ಮೆನುಗೆ ಹಿಂದೆ',
     orionTitle: 'ಮೊದಲು “Orion”', orionSub: 'ಹೆಸರು ಕೇಳಿದಾಗ ಮಾತ್ರ · SOS ಯಾವಾಗಲೂ',
@@ -194,6 +182,8 @@ export const copy = (lang: UiLang) => COPY[lang] ?? COPY.hi;
 export const LANG_NAME: Record<UiLang, string> = { hi: 'हिन्दी', mr: 'मराठी', kn: 'ಕನ್ನಡ', en: 'English' };
 /** the languages in the order the app shows them */
 export const LANGS: UiLang[] = ['hi', 'mr', 'kn', 'en'];
+/** the one-letter mark of each language on the morph choosers (never translated) */
+export const LANG_LETTER: Record<UiLang, string> = { hi: 'अ', mr: 'म', kn: 'ಕ', en: 'A' };
 
 /** City names to show in the rider's script (the backend keeps the English name as the value). */
 const CITY_HI: Record<string, string> = {

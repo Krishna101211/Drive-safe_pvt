@@ -13,22 +13,24 @@ describe('Android screens (Orion design)', () => {
     expect(h).toContain('aria-checked="false"');
     expect(h).toContain('बोलने के लिए चालू करें');
     expect(h).toContain('aria-label="मेन्यू"');
-    for (const s of ['रास्ता', 'कॉल', 'मैसेज', 'कैब']) expect(h).toContain(s);
+    for (const s of ['रास्ता', 'कॉल', 'मैसेज', 'SOS']) expect(h).toContain(s);
+    expect(h).not.toContain('कैब'); // the cab shortcut left the dock (design 04)
   });
-  it('☰ menu: SOS, contacts, headset, Wispr Flow, language, vehicle, night theme, exit', () => {
+  it('☰ menu: SOS, contacts, headset, language, vehicle, night theme, exit', () => {
     const h = html('menu');
-    for (const s of ['SOS · मदद बुलाएँ', 'इमरजेंसी लोग · 2', 'हेडसेट', 'जुड़ा', 'Wispr Flow', 'हिन्दी', 'मराठी', 'English', 'बाइक', 'कार',
+    for (const s of ['SOS · मदद बुलाएँ', 'इमरजेंसी लोग · 2', 'हेडसेट', 'जुड़ा', 'हिन्दी', 'मराठी', 'English', 'बाइक', 'कार',
       'रात की थीम', 'DriveSafe से बाहर निकलें']) expect(h).toContain(s);
-    expect(h).toMatch(/role="radio" aria-checked="true"[^>]*>हिन्दी/);
+    expect(h).toMatch(/role="radio" aria-checked="true" aria-label="हिन्दी"/); // morph capsule: the chosen one grows
   });
   it('after ON: language and bike / car are asked every time', () => {
     const h = html('start');
     for (const s of ['शुरू करने से पहले', 'भाषा', 'गाड़ी', 'हिन्दी', 'मराठी', 'English', 'बाइक', 'कार', 'चालू करें']) expect(h).toContain(s);
   });
-  it('Wispr box: Wispr Flow types into DriveSafe', () => {
-    const h = html('wispr');
-    expect(h).toContain('Wispr Flow से बोलिए…');
-    expect(h).toContain('<textarea');
+  it('the old dictation app is gone: no menu row, no typing box (design rule 4)', () => {
+    for (const name of ['menu', 'on', 'off', 'start']) {
+      expect(html(name), name).not.toMatch(/w[i]spr/i);
+      expect(html(name), name).not.toContain('<textarea');
+    }
   });
   it('SOS and crash screens have a back button', () => {
     expect(html('sos')).toContain('aria-label="पीछे · रोकें"');
@@ -40,18 +42,20 @@ describe('Android screens (Orion design)', () => {
     for (const l of ['हिन्दी', 'मराठी', 'ಕನ್ನಡ', 'English']) expect(h).toContain(l);
   });
   it('listening: the rider is told to start with "Orion"', () => {
-    expect(html('wispr')).not.toContain('“Orion” बोलिए'); // Wispr Flow typing needs no name
+    expect(html('on')).toContain('बोलिए, फिर काम बताइए');
   });
   it('Kannada means Kannada: no Hindi on the menu, the start sheet, home and the SOS people', () => {
     for (const name of ['off', 'menu', 'start', 'safety']) {
-      const h = html(name, 'light', 'kn').replace(/>(हिन्दी|मराठी)</g, '><'); // the language names themselves stay
+      // the language names and their letter marks (अ म ಕ A) themselves stay
+      const h = html(name, 'light', 'kn').replace(/>(हिन्दी|मराठी|अ|म)</g, '><').replace(/aria-label="(हिन्दी|मराठी)"/g, '');
       expect(h, name).not.toMatch(devanagari);
       expect(h, name).toMatch(/[ಀ-೿]/);
     }
   });
   it('English means English only: no Hindi on the menu, the start sheet, home and the SOS people', () => {
     for (const name of ['off', 'menu', 'start', 'safety']) {
-      const h = html(name, 'light', 'en').replace(/>(हिन्दी|मराठी|ಕನ್ನಡ)</g, '><'); // the language names themselves stay
+      // the language names and their letter marks (अ म ಕ A) themselves stay
+      const h = html(name, 'light', 'en').replace(/>(हिन्दी|मराठी|ಕನ್ನಡ|अ|म|ಕ)</g, '><').replace(/aria-label="(हिन्दी|मराठी|ಕನ್ನಡ)"/g, '');
       expect(h, name).not.toMatch(devanagari);
       expect(h, name).not.toMatch(/[ಀ-೿]/);
     }

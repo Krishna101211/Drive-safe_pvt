@@ -108,8 +108,8 @@ export type TurnRequest = {
   lock_lang?: boolean;
 };
 
-/** A setting the rider changed by voice ("मराठीत बोल", "dark mode", "Wispr चालू करो"): the app saves it. */
-export type SettingsChange = { lang?: 'hi' | 'en' | 'mr' | 'kn'; vehicle?: Vehicle; theme?: 'light' | 'dark'; wispr?: boolean };
+/** A setting the rider changed by voice ("मराठीत बोल", "dark mode"): the app saves it. */
+export type SettingsChange = { lang?: 'hi' | 'en' | 'mr' | 'kn'; vehicle?: Vehicle; theme?: 'light' | 'dark' };
 
 export type UiIcon = 'maps' | 'call' | 'telegram' | 'delivery' | 'search' | 'traffic' | 'ride';
 /** What the website and the app show for a turn (built by the server so both always match). */
@@ -145,8 +145,7 @@ export type ServerConfig = {
   release: string;
   features: Record<string, boolean>;
   languages: Lang[];
-  /** wispr: the server has a Wispr Flow key (else the Wispr switch uses the Wispr Flow keyboard) */
-  stt: { order: string[]; sarvam: boolean; groq: boolean; wispr?: boolean };
+  stt: { order: string[]; sarvam: boolean; groq: boolean };
   tts: { sarvam: boolean };
   nlu_llm: boolean;
   budget: Budget;

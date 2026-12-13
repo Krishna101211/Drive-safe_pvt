@@ -27,10 +27,10 @@ export class NativeCloudSpeechProvider implements SpeechProvider {
     private city: () => string | null = () => null,
     /** loud background, or which mic was used: the app shows a hint */
     private onAudio: (info: { noisy: boolean; route: 'bluetooth' | 'phone' }) => void = () => undefined,
-    /** lock = the language picked after ON; engine "wispr" = the rider's Wispr Flow switch (server has the key) */
-    private opts: () => { lock?: boolean; engine?: 'wispr' } = () => ({}),
+    /** lock = the language picked after ON */
+    private opts: () => { lock?: boolean } = () => ({}),
   ) {
-    this.name = opts().engine === 'wispr' ? 'Wispr Flow' : 'Sarvam / Groq';
+    this.name = 'Sarvam / Groq';
   }
 
   isSupported(): boolean {
